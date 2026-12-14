@@ -1,9 +1,14 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.1"}
+DTD = {version = "0.2.0.2"}
 local T = DTD
 -- Pass counts and paint strengths for half-metre cells.
-local WEAR_PASSES, LIGHT, MODERATE, ESTABLISHED = 4, 10, 15, 20
-local LIGHT_PAINT, MODERATE_PAINT, FULL_PAINT = 32, 72, 112
+local stages = {
+    {passes=4, paint=0},
+    {passes=10,paint=32},
+    {passes=15,paint=72},
+    {passes=20,paint=112}
+}
+local WEAR_PASSES, ESTABLISHED = stages[1].passes, stages[#stages].passes
 
 function T.id(i,j)
     return i * 262144 + j
@@ -78,10 +83,15 @@ function T:clockStamp(c)
 end
 
 local function paintStrength(passes)
-    if passes>=ESTABLISHED then return FULL_PAINT end
-    if passes>=MODERATE then return MODERATE_PAINT end
-    if passes>=LIGHT then return LIGHT_PAINT end
+    for i=#stages,2,-1 do
+        if passes>=stages[i].passes then return stages[i].paint end
+    end
     return 0
+end
+
+local function treadStrength(passes)
+    local progress=(passes-WEAR_PASSES)/(ESTABLISHED-WEAR_PASSES)
+    return math.min(15,1+math.floor(14*progress))
 end
 
 function T:pass(i,j,vehicle,allowCrop)
@@ -91,6 +101,11 @@ function T:pass(i,j,vehicle,allowCrop)
     if not hits then hits={}; self.cool[vehicle]=hits end
     if (hits[k] or 0)>self.tick then return end
     local c = self.cells[k]
+    -- A tire can reach this spot before the next maintenance sweep.
+    if c and c.kind=="wild" and self.months-c.months+1e-6>=1 then
+        self:recover(c)
+        c=self.cells[k]
+    end
     local ground,kind,fruit,damaged = self:classify(i,j,c,allowCrop)
     if not kind then return end
     if c and (c.ground~=ground or c.kind~=kind or c.fruit~=fruit) then
@@ -115,8 +130,7 @@ function T:pass(i,j,vehicle,allowCrop)
     if c.n < WEAR_PASSES then return end
     self:damage(c)
     if kind=="crop" then return end
-    local progress=(c.n-WEAR_PASSES)/(ESTABLISHED-WEAR_PASSES)
-    local strength=math.min(15,1+math.floor(14*progress))
+    local strength=treadStrength(c.n)
     if strength>(self.marks[k] or 0) then self:mark(c,strength) end
     if kind=="wild" then
         local level = paintStrength(c.n)
@@ -124,17 +138,35 @@ function T:pass(i,j,vehicle,allowCrop)
     end
 end
 
--- Use the actual dirt stage, including paint saved under older pass settings.
-local function recoveryMonths(c)
-    if c.kind=="crop" and #c.patches>0 then return 3 end
-    if c.paint>=FULL_PAINT then return 4 end
-    if c.paint>=MODERATE_PAINT then return 3 end
-    if c.paint>=LIGHT_PAINT then return 2 end
+-- Older saves can have a different pass count for the same paint strength.
+local function dirtStage(paint)
+    for i=#stages,2,-1 do
+        if paint>=stages[i].paint then return i end
+    end
     return 1
 end
 
 function T:recover(c)
-    if self.months-c.months+1e-6 < recoveryMonths(c) then return end
+    local elapsed=math.floor(self.months-c.months+1e-6)
+    if elapsed<1 then return end
+    if c.kind=="crop" and #c.patches>0 and elapsed<3 then return end
+    if c.kind=="wild" and c.paint>0 then
+        -- Apply only the final visible stage after a time skip. Preserve
+        -- fractional months and the original patches until vegetation returns.
+        local target=stages[dirtStage(c.paint)-elapsed]
+        if target then
+            -- A missing dirt layer must not discard pending vegetation recovery.
+            if not self.world.dirt or not setTerrainLayerAtWorldPos then return end
+            if not self:restore(c,target.paint) then
+                self:retire(c)
+                return
+            end
+            c.paint,c.n=target.paint,target.passes
+            c.months=c.months+elapsed
+            self:mark(c,treadStrength(c.n))
+            return
+        end
+    end
     self:restore(c)
     self:retire(c)
 end

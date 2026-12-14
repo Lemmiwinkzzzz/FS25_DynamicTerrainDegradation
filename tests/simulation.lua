@@ -252,6 +252,13 @@ do
     legacy[current]["trails#format"]=999
     check(not machine(true,legacy).t.active,"invalid current save cannot silently load stale data")
 end
+do
+    local old=clone(storage)
+    old[T:historyPath()]["trails#age"]="1.5 1.5"
+    local loaded=machine(true,old)
+    check(loaded.land(0,0).paint==72 and loaded.t.cells[0].n==15 and loaded.t.cells[0].months==1,
+        "a path already idle for 1.5 months loses one stage on load")
+end
 local recovered=machine(true,storage)
 local R=recovered.t
 check(R.active and R.settings==nil and #R.order==#T.order
@@ -264,9 +271,17 @@ check(recovered.land(0,0)[2][1]==5 and recovered.land(0,0).paint==0,"restore ori
 check(recovered.land(12,9)[5][1]==7 and recovered.land(12,9)[5][3]==0,"restore decorative coverage precisely")
 check(replanted[4][1]==4 and (not replanted[3] or replanted[3][1]==0),"no restoration over a new crop")
 check(not altered[1] or altered[1][1]==0,"field work cancels recovery")
+for month,stage in ipairs({{72,15,10},{32,10,6},{0,4,1}}) do
+    T.months=month
+    T:maintenance(); T:network(100)
+    check(a.paint==stage[1] and b.paint==stage[1] and T.cells[0].n==stage[2],
+        "host and guest share dirt stage after month "..month)
+    check(T.marks[0]==stage[3] and G.marks[0]==stage[3] and a[2][1]==0 and b[2][1]==0,
+        "tire marks weaken before vegetation returns in month "..month)
+end
 T.months=3.99
 T:maintenance(); T:network(100)
-check(a.paint==112 and b.paint==112,"established path stays until four months")
+check(a.paint==0 and b.paint==0 and a[2][1]==0 and b[2][1]==0,"bare ground lasts through the fourth month")
 T.months=4
 T:maintenance(); T:network(100)
 check(a[2][1]==5 and b[2][1]==5 and b.paint==0 and not G.marks[0],"four-month recovery replicated")
@@ -489,9 +504,15 @@ for _,stage in ipairs({{4,0,1},{9,0,1},{10,32,2},{14,32,2},{15,72,3},{19,72,3},{
     local field=sim.plant(0,0,2,5)
     local wd=worker(sim,0,0,false)
     travel(sim,wd,stage[1],false)
-    sim.t.months=stage[3]-.01
+    sim.t.months=.99
     sim.t:maintenance()
     check(field[2][1]==0 and field.paint==stage[2],"retain stage until due at "..stage[1].." passes")
+    for month=1,stage[3]-1 do
+        sim.t.months=month
+        sim.t:maintenance()
+        local expected=({0,32,72})[stage[3]-month]
+        check(field.paint==expected and field[2][1]==0,"reverse wear at "..stage[1].." passes, month "..month)
+    end
     sim.t.months=stage[3]
     sim.t:maintenance()
     check(field[2][1]==5 and field.paint==0 and not sim.t.marks[0] and not sim.t.cells[0],
@@ -503,12 +524,15 @@ do
     local wd=worker(sim,0,0,false)
     local area=sim.plant(0,0,2,5)
     travel(sim,wd,10,false)
-    sim.t.months=1.5
+    sim.t.months=.75
     travel(sim,wd,1,false)
-    sim.t.months=2
+    sim.t.months=1.5
     sim.t:maintenance()
     check(area.paint==32,"fresh AI traffic postpones off-field recovery")
-    sim.t.months=3.5
+    sim.t.months=1.75
+    sim.t:maintenance()
+    check(area.paint==0 and area[2][1]==0,"AI traffic restarts the monthly timer")
+    sim.t.months=2.75
     sim.t:maintenance()
     check(area[2][1]==5 and area.paint==0,"off-field recovery uses the last pass")
     local wheat=sim.plant(2,0,3,5);wheat.ground=2
@@ -528,12 +552,78 @@ do
     calendar.daysPerPeriod=3
     local area=sim.plant(0,0,2,5)
     travel(sim,worker(sim,0,0,false),10,false)
+    calendar.currentDay=3
+    sim.t:update(16)
+    check(area.paint==32,"light dirt remains until three days elapse")
+    calendar.currentDay=4
+    sim.t:update(16)
+    check(area.paint==0 and area[2][1]==0,"bare ground after one three-day month")
     calendar.currentDay=6
     sim.t:update(16)
-    check(area.paint==32,"light dirt remains through five days of three-day months")
+    check(area.paint==0 and area[2][1]==0,"bare ground remains until the second month ends")
     calendar.currentDay=7
     sim.t:update(16)
     check(area.paint==0 and area[2][1]==5,"light dirt recovers after two full three-day months")
+end
+
+do
+    local saved={}
+    local sim=machine(true,saved)
+    local area=sim.plant(0,0,2,5)
+    travel(sim,worker(sim,0,0,false),20,false)
+    sim.t.months=2.6
+    sim.t:maintenance()
+    check(area.paint==32 and sim.t.cells[0].n==10 and sim.t:save(),"time skip saves the intermediate stage")
+    local reload=machine(true,saved)
+    local t=reload.t
+    local spot=reload.plant(0,0,2,0)
+    spot.paint=area.paint
+    check(t.cells[0].n==10 and t.cells[0].paint==32 and t.marks[0]==6,"reload keeps reduced wear and tread strength")
+    t.months=2.99; t:maintenance()
+    check(spot.paint==32,"no early change after reload")
+    t.months=3; t:maintenance()
+    check(spot.paint==0 and spot[2][1]==0 and t.cells[0].n==4,"reload preserves fractional months")
+    t.months=4; t:maintenance()
+    check(spot[2][1]==5 and not t.cells[0],"restore original plant after intermediate save")
+end
+
+do
+    local sim=machine(true,{})
+    local t=sim.t
+    local spot=sim.plant(0,0,2,5)
+    local wd=worker(sim,0,0,true)
+    travel(sim,wd,25,false)
+    t.months=1.5
+    travel(sim,wd,1,false)
+    check(spot.paint==72 and t.cells[0].n==16,"new traffic uses the reduced stage before the next sweep")
+    t.months=2.49; t:maintenance()
+    check(spot.paint==72,"resumed traffic resets the monthly timer")
+    travel(sim,wd,4,false)
+    check(spot.paint==112 and t.cells[0].n==20,"traffic can rebuild established dirt")
+    t.months=6.5
+    travel(sim,wd,1,false)
+    check(spot.paint==0 and spot[2][1]==5 and t.cells[0].n==1,"new pass starts fresh after four idle months")
+end
+
+do
+    local sim=machine(true,{})
+    local spot=sim.plant(0,0,2,5)
+    travel(sim,worker(sim,0,0,false),20,false)
+    spot.ground,spot.paint=2,0
+    sim.plant(0,0,3,6)
+    sim.t.months=1; sim.t:maintenance()
+    check(spot.paint==0 and spot[3][1]==6 and not sim.t.cells[0],"intermediate recovery cannot paint a new field")
+end
+
+do
+    local sim=machine(true,{})
+    local spot=sim.plant(0,0,2,5)
+    travel(sim,worker(sim,0,0,false),20,false)
+    sim.t.world.dirt=nil
+    sim.t.months=1; sim.t:maintenance()
+    check(sim.t.cells[0] and spot[2][1]==0,"missing paint layer keeps pending recovery")
+    sim.t.months=4; sim.t:maintenance()
+    check(spot[2][1]==5 and not sim.t.cells[0],"missing dirt layer does not discard original vegetation")
 end
 
 local traffic=machine(true,{})

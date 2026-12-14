@@ -3,10 +3,10 @@
     <!-- Silo reads the following GitHub URL for update checks.
          https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation -->
     <author>Lemmiwinkzzzz</author>
-    <version>0.2.0.1</version>
+    <version>0.2.0.2</version>
     <title><en>Dynamic Terrain Degradation</en></title>
     <description>
-        <en><![CDATA[Repeated traffic wears down wild grass and ground cover. Dirt paths form on busy routes. Vegetation can grow back when traffic stops.
+        <en><![CDATA[Repeated traffic wears down wild grass and ground cover. Dirt paths form on busy routes. When traffic stops, dirt fades in stages before vegetation returns.
 
 Players and AI workers can make paths. AI wheels do not damage field crops or planted grass. Wear and recovery are automatic.
 

@@ -260,7 +260,8 @@ function T:paintCell(c,strength)
     return true
 end
 
-function T:restore(c)
+-- A paint value (including zero) leaves the vegetation worn for another month.
+function T:restore(c,paint)
     if c.paint==0 and #c.patches==0 then return end
     if self:ground(c.i,c.j)~=c.ground then return end
     local r,_,unknown=self:plant(c.i,c.j)
@@ -269,6 +270,7 @@ function T:restore(c)
         if layer.key~=c.fruit and occupied(layer,c) then return end
     end
     if c.kind=="crop" and present(self.world.grass,c) then return end
+    if paint~=nil then return self:paintCell(c,paint) end
     for _,p in ipairs(c.patches) do self:transition(c,p,true) end
     if c.paint>0 then self:paintCell(c,0) end
 end

@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.1
+# Player-hosted tests for 0.2.0.2
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -16,7 +16,8 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 | Controls | Check game settings and key bindings on both PCs. | The mod adds no settings or controls. |
 | Ground | Cross hard surfaces, bare tilled soil, a wooded verge and a field edge. | Only suitable soft surfaces develop dirt paths. |
 | Field protection | Cross mature wheat and planted grass with care tires. Repeat with ordinary tires and crop destruction disabled. | Neither test adds crop damage. |
-| Recovery | Stop at 4, 10, 15 and 20 passes on separate strips of wild grass. Advance time. | Each strip recovers after 1, 2, 3 and 4 in-game months respectively. Further traffic resets that strip's timer. |
+| Recovery | Stop at 4, 10, 15 and 20 passes on separate strips of wild grass. Advance time. | Each strip loses one stage per month. On the busiest strip, verify moderate dirt, light dirt, bare ground and then vegetation on both PCs. |
+| Partial recovery | Save an established path after 1.5 idle months. Reload and wait half a month. Drive over the same path five times. | The path fades to light dirt at two months. Five passes restore moderate dirt and restart the timer. |
 | Field recovery | Damage planted grass and wheat manually. Send AI over both. Replant part of the wheat with another crop. | Unchanged grass and wheat recover after one and three months respectively. AI passes do not delay recovery. The new crop remains intact. |
 | Guest and late join | Have a guest drive far from the host. Change farms and tractors. Reconnect after more driving. | Compare vegetation, dirt and tire marks on both PCs. |
 | Save and load | Save after three passes on wild grass. Restart and make one more pass. | The fourth pass clears the grass. |

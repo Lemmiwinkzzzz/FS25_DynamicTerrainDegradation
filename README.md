@@ -4,7 +4,7 @@
 
 [Latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest/download/FS25_DynamicTerrainDegradation.zip) · [Releases](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases) · [Development build](./FS25_DynamicTerrainDegradation.zip?raw=true) · [Player guide](GUIDE.md)
 
-Take the same shortcut from the barn to the pasture every day and you’ll start to see two worn tracks in the grass. Keep driving that route and the grass gives way to dirt. Leave it alone and the vegetation gradually grows back.
+Take the same shortcut from the barn to the pasture every day and you’ll start to see two worn tracks in the grass. Keep driving that route and the grass gives way to dirt. When traffic stops, the dirt fades one stage each month until the grass returns.
 
 Players and AI workers both make paths through wild grass. AI wheels leave field crops and planted grass intact. When you drive, repeated passes can damage crops if FS25 allows crop destruction.
 
