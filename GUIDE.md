@@ -5,30 +5,38 @@
 ## Install
 
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
-2. Download [FS25_DynamicTerrainDegradation.zip](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest/download/FS25_DynamicTerrainDegradation.zip). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
+2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check for `[DTD] Dynamic Terrain Degradation 0.1.3.1 ready` in each player's `log.txt`. For a quick test, set **Wear Passes** to **1** and have a guest drive through wild grass while the host watches on foot.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.0 ready`. The host and guests must use the same ZIP.
 
-## Updates
+## Updates and existing saves
 
-The mod includes a [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) for Silo update checks. If you update manually, replace the ZIP with the latest release on every PC.
+Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-## Upgrading from an earlier build
+Back up the save before upgrading. The host loads the existing pass counts, vegetation changes, dirt stages and protected areas. The old wear and recovery settings no longer apply. **Version 0.2.0.0 writes a new save format.** Restore the backup if you return to an older version.
 
-Back up your save. Remove `FS25_DynamicFarmTrails.zip` from each player's mods folder and install `FS25_DynamicTerrainDegradation.zip`. Select **Dynamic Terrain Degradation** when loading the save. FS25 may report the old mod as missing because the filename changed.
+If you used `FS25_DynamicFarmTrails.zip`, remove that ZIP before you start. The host reads the previous history file only if the current file is absent.
 
-On the first load, the host imports existing wear, protected areas and settings. The next save writes `DynamicTerrainDegradation.xml` in the save's `modSettings` folder and leaves the previous file untouched. If both files exist, the new one takes priority. Builds with separate pass counts use the old off-field value for **Wear Passes**.
+## Automatic wear and recovery
 
-## Host options
+One vehicle and its attachments count as one pass over a spot in six seconds. Other vehicles can add passes during that time. The following values apply to wild grass and decorative vegetation on suitable ground.
 
-| Setting | Default | Behavior |
+| Passes | Effect | Recovery after the last pass |
 | --- | --- | --- |
-| Wear Passes | 4 | Choose 1–5 passes for wild grass, decorative foliage, planted grass and eligible crops. At 4, vegetation wears on pass 4 and dirt deepens on suitable ground at 10, 15 and 20 passes. |
-| Trail Recovery Time | 3 months | Off, 1 day, or 1–3 in-game months. Recovery is spread across cells. Damaged standing crops have their own three-month schedule. |
+| 1–3 | No visible damage | The count expires after 1 in-game month |
+| 4–9 | Vegetation wears away | 1 in-game month |
+| 10–14 | Light dirt | 2 in-game months |
+| 15–19 | Moderate dirt | 3 in-game months |
+| 20 or more | Established dirt path | 4 in-game months |
 
-Worn paths automatically enhance tire marks. Each player needs tire tracks enabled in the game's graphics settings to see them. For crop damage, enable FS25 crop destruction and use ordinary tires.
+Dirt requires a compatible map layer. Recovery uses the actual dirt stage. Further traffic resets the timer. Worn paths enhance tire marks when tire tracks are enabled in the game's graphics settings.
 
-Wear applies automatically on supported terrain, including other farms. Grass fields keep their original field ground. Bare cultivated soil, generic empty ground, asphalt and concrete are excluded. Guests can see the host’s settings but cannot change them.
+### Field protection
+
+- AI workers and their attachments can wear down wild ground cover. On fields, FS25 handles tire impressions. AI wheels do not add crop damage or change the recovery timer for crops and planted grass.
+- If FS25 permits crop destruction, a player using ordinary tires can damage eligible crops or planted grass on the fourth pass. Care tires do not count toward this damage. Field ground retains its original type.
+- Damaged standing crops can recover after three in-game months. Planted grass can recover after one. New field work or a change of crop can cancel restoration.
+- The mod does not change harvesting, mowing or contract requirements. Normal implement work still changes crops.
 
 ## Protected areas
 
@@ -38,11 +46,11 @@ Select an area to edit, rename, locate or delete it. Each save supports 64 zones
 
 ## Implementation and limits
 
-- The host samples the actual tire nodes of player-controlled vehicles and attached equipment. It counts a root vehicle once per half-metre cell per six seconds. AI work is excluded. Distinct vehicles can each contribute a pass.
+- The host samples tire positions on vehicles and attached equipment. Each sample covers half-metre cells. When control changes, the host starts a new path segment.
 - The host checks the surface and field boundary before making a change. It records the plant layer, original state and changed pixel count for each recoverable patch. New crops, altered field ground or incompatible layer layouts can cancel restoration. Mixed pixels and uncertain edges are intentionally skipped.
-- On joining, a guest receives settings, visible tread marks and still-valid vegetation changes in batches. Current terrain paint on join relies on FS25's map transfer. Live vegetation, paint, recovery and visibility changes are sent by the host. Clients cannot submit map edits.
-- The host saves wear, recovery, settings and zones to `savegameN/modSettings/DynamicTerrainDegradation.xml`. An unknown save format pauses changes instead of overwriting it.
-- The grid, wheel sampling and gradual recovery produce a distinct path shape. Maps need recognizable vegetation, terrain depth and a dirt layer for every effect. The two settings and editor support English, German, French, Russian and Ukrainian.
+- On joining, a guest receives visible tread marks and still-valid vegetation changes in batches. Current terrain paint on join relies on FS25's map transfer. Live vegetation, paint, recovery and visibility changes are sent by the host. Clients cannot submit map edits.
+- The host saves wear, recovery and zones to `savegameN/modSettings/DynamicTerrainDegradation.xml`. An unknown save format pauses changes instead of overwriting it.
+- The grid, wheel sampling and gradual recovery produce a distinct path shape. Maps need recognizable vegetation, terrain depth and a dirt layer for every effect. The editor supports English, German, French, Russian and Ukrainian.
 - Automated tests simulate a host and guests. Live sessions with multiple players, different maps and long-running saves still need field testing. See [the checklist](TESTING.md).
 
 ## Build and verify
@@ -59,4 +67,4 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.1.3.1`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.0`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.

@@ -1,16 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <l10n>
   <texts>
-    <text name="dtd_passes" text="Проезды до износа" />
-    <text name="dtd_passesHelp" text="Число проездов до повреждения травы, декоративной растительности и уязвимых посевов." />
-    <text name="dtd_recovery" text="Время восстановления колеи" />
-    <text name="dtd_recoveryHelp" text="Отсчёт после последнего проезда. Посевы восстанавливаются за три месяца." />
-    <text name="dtd_off" text="Выкл." />
-    <text name="dtd_day" text="1 день" />
-    <text name="dtd_month" text="1 месяц" />
-    <text name="dtd_two" text="2 месяца" />
-    <text name="dtd_three" text="3 месяца" />
-    <text name="dtd_host" text=" (настройки хоста)" />
     <text name="dtd_intro" text="Выберите или нарисуйте зону." />
     <text name="dtd_cancelled" text="Черновик отменён." />
     <text name="dtd_discard" text="Повторите отмену, чтобы выйти без сохранения." />

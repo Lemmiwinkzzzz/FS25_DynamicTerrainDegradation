@@ -1,8 +1,9 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {directory = g_currentModDirectory, version = "0.1.3.1"}
+DTD = {directory = g_currentModDirectory, version = "0.2.0.0"}
 local T = DTD
-T.defaults = {4, 5} -- wear passes, trail recovery time
-T.limits = {5, 5}
+-- Pass counts and paint strengths for half-metre cells.
+local WEAR_PASSES, LIGHT, MODERATE, ESTABLISHED = 4, 10, 15, 20
+local LIGHT_PAINT, MODERATE_PAINT, FULL_PAINT = 32, 72, 112
 
 function T.label(key)
     if not g_i18n then return key end
@@ -92,7 +93,6 @@ function T:protected(x,z)
 end
 
 function T:reset()
-    self.settings = T.copy(T.defaults)
     self.cells,self.order,self.marks,self.zones = {},{},{},{}
     self.routes=setmetatable({},{__mode="k"})
     self.cool=setmetatable({},{__mode="k"})
@@ -151,10 +151,10 @@ function T:clockStamp(c)
     c.days,c.months = self.days,self.months
 end
 
-function T.stage(n,passes)
-    if n >= passes*5 then return 112 end
-    if n >= math.ceil(passes*3.75) then return 72 end
-    if n >= math.ceil(passes*2.5) then return 32 end
+local function paintStrength(passes)
+    if passes>=ESTABLISHED then return FULL_PAINT end
+    if passes>=MODERATE then return MODERATE_PAINT end
+    if passes>=LIGHT then return LIGHT_PAINT end
     return 0
 end
 
@@ -167,7 +167,7 @@ function T:pass(i,j,vehicle,allowCrop)
     local x,z = i*.5+.25,j*.5+.25
     if self:protected(x,z) then return end
     local c = self.cells[k]
-    local ground,kind,fruit = self:classify(i,j,c,allowCrop)
+    local ground,kind,fruit,damaged = self:classify(i,j,c,allowCrop)
     if not kind then return end
     if c and (c.ground~=ground or c.kind~=kind or c.fruit~=fruit) then
         self:retire(c)
@@ -182,34 +182,35 @@ function T:pass(i,j,vehicle,allowCrop)
     self.expire[stamp] = self.expire[stamp] or {}
     table.insert(self.expire[stamp],{hits,k,stop})
     hits[k] = stop
-    local threshold = self.settings[1]
     if kind=="crop" and #c.patches>0 then
-        if self:stillDamaged(c) then return end
+        if damaged then self:clockStamp(c); return end
         c.patches,c.n={},0
     end
     self:clockStamp(c)
     c.n = math.min(25,c.n+1)
-    if c.n < threshold then return end
+    if c.n < WEAR_PASSES then return end
     self:damage(c)
     if kind=="crop" then return end
-    self:mark(c,math.min(15,1+math.floor(14*(c.n-threshold)/(threshold*4))))
+    local progress=(c.n-WEAR_PASSES)/(ESTABLISHED-WEAR_PASSES)
+    local strength=math.min(15,1+math.floor(14*progress))
+    if strength>(self.marks[k] or 0) then self:mark(c,strength) end
     if kind=="wild" then
-        local level = T.stage(c.n,threshold)
+        local level = paintStrength(c.n)
         if level>c.paint and self:paintCell(c,level) then c.paint=level end
     end
 end
 
--- Spread restoration across the original footprint. A crop always has a
--- three-month schedule. One-day recovery waits for a full day of inactivity.
+-- Use the actual dirt stage, including paint saved under older pass settings.
+local function recoveryMonths(c)
+    if c.kind=="crop" and #c.patches>0 then return 3 end
+    if c.paint>=FULL_PAINT then return 4 end
+    if c.paint>=MODERATE_PAINT then return 3 end
+    if c.paint>=LIGHT_PAINT then return 2 end
+    return 1
+end
+
 function T:recover(c)
-    local crop = c.kind=="crop"
-    local choice = self.settings[2]
-    if not crop and choice==1 then return end
-    local elapsed = self.months-c.months
-    local duration = crop and 3 or choice-2
-    if not crop and choice==2 then elapsed,duration=self.days-c.days,1 end
-    local due = 1 + (c.i*13+c.j*7)%duration
-    if elapsed+1e-6 < due then return end
+    if self.months-c.months+1e-6 < recoveryMonths(c) then return end
     if not self:protected(c.i*.5+.25,c.j*.5+.25) then
         self:restore(c)
     end
@@ -226,11 +227,4 @@ function T:maintenance()
         self:recover(c)
         if self.order[self.sweep]==c then self.sweep=self.sweep+1 end
     end
-end
-
-function T:configure(index,value)
-    if not self.host or self.readOnly or not self.limits[index] or type(value)~="number"
-            or value%1~=0 or value<1 or value>self.limits[index] or value==self.settings[index] then return end
-    self.settings[index]=value
-    self:syncConfig()
 end

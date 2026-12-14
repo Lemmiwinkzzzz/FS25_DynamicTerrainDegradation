@@ -155,13 +155,13 @@ end
 guest.env.g_client={getServerConnection=function() return server end}
 host.env.g_server.broadcastEvent=function(_,e) client:sendEvent(e) end
 G:network(100)
-check(G.synced and table.concat(G.settings," ")=="4 5","host sends settings on join")
-G:configure(1,1)
-check(G.settings[1]==4 and not G:save(),"clients cannot change options or save")
+check(G.synced and G.settings==nil and T.settings==nil,"empty farm join acknowledged without settings")
+check(T.showSettings==nil and T.configure==nil and T.hookMenu==nil,"no settings menu or runtime configuration")
+check(not G:save(),"guest cannot save wear")
 local forged=host.env.DTDFrameEvent.emptyNew()
-forged.items={{kind=0,settings={1,1}}}
+forged.items={{kind=1,i=0,j=0,value=15}}
 forged:run(client)
-check(T.settings[1]==4,"reject client-supplied frame")
+check(not T.marks[0],"reject client-supplied frame")
 local a=host.plant(0,0,2,5)
 local b=guest.plant(0,0,2,5)
 local remote=host.vehicle(false,.2,.2)
@@ -203,7 +203,7 @@ local peer={getIsServer=client.getIsServer,sendEvent=function(self,e)
     local s={};e:writeStream(s,self);late.env.DTDFrameEvent.emptyNew():readStream(s,server)
 end}
 host.env.DTDJoinEvent.emptyNew():run(peer); T:network(100)
-check(late.t.synced and late.t.marks[0]==15,"late join receives settings and tread state")
+check(late.t.synced and late.t.marks[0]==15,"late join receives tread state")
 check(lateGrass[2][1]==0,"late join repairs missing grass edit")
 local f=host.plant(4,0,3,6);f.ground=2
 local gf=guest.plant(4,0,3,6);gf.ground=2
@@ -211,7 +211,7 @@ local function cropCall(m,wd)
     m.env.WheelDestruction.destroyFruitArea(wd,2,0,2.5,0,2,.5)
 end
 cropCall(host,remote);cropCall(guest,view)
-check(not remote.native and not view.native,"both peers suppress instant damage on default settings")
+check(not remote.native and not view.native,"both peers suppress instant damage before the fourth pass")
 repeatPass(3,4,0)
 check(f[3][1]==6 and gf[3][1]==6,"standing crop survives until the field threshold")
 repeatPass(1,4,0)
@@ -222,7 +222,6 @@ check(remote.native==1,"stubble still uses base game")
 local grass=host.plant(-2,-3,1,5); grass.ground=4
 repeatPass(4,-2,-3)
 check(grass[1][1]==0 and grass.paint==0 and grass.ground==4,"planted grass uses field threshold without dirt")
-T:configure(1,1)
 local hard=host.plant(-5,0,2,6); hard.depth=0
 repeatPass(6,-5,0)
 check(hard[2][1]==6 and hard.paint==0,"hard surface stays intact")
@@ -231,7 +230,7 @@ repeatPass(6,-6,0)
 check(edge[2][1]==6,"mixed field edges skipped")
 local deco=host.plant(12,9,5,7)
 deco[5][3]=0
-repeatPass(1,12,9)
+repeatPass(4,12,9)
 check(deco[5][1]==0 and #T.cells[T.id(12,9)].patches==3,"decorative plants captured without bare gaps")
 local points={{x=4,z=0},{x=6,z=0},{x=6,z=2},{x=4,z=2}}
 check(T.validPolygon(points) and not T.validPolygon({points[1],points[3],points[2],points[4]}),"polygon crossing rejected")
@@ -251,18 +250,18 @@ do
     local previous="savegame1/modSettings/DynamicFarmTrails.xml"
     local legacy={[previous]=T.copy(storage[current])}
     local upgraded=machine(true,legacy).t
-    check(upgraded.active and upgraded.cells[0].paint==112 and upgraded:protected(4,1)
-        and upgraded.settings[1]==1,"previous mod file imports wear, zones and settings")
-    upgraded:configure(1,3)
-    check(upgraded:save() and legacy[current] and legacy[previous]["trails#options"]==storage[current]["trails#options"],
+    check(upgraded.active and upgraded.cells[0].paint==112 and upgraded:protected(4,1),
+        "previous mod file imports wear and zones")
+    upgraded.days=9
+    check(upgraded:save() and legacy[current] and legacy[previous]["trails#age"]==storage[current]["trails#age"],
         "upgrading preserves the previous file")
-    check(machine(true,legacy).t.settings[1]==3,"the new save takes precedence")
+    check(machine(true,legacy).t.days==9,"the new save takes precedence")
     legacy[current]["trails#format"]=999
     check(not machine(true,legacy).t.active,"invalid current save cannot silently load stale data")
 end
 local recovered=machine(true,storage)
 local R=recovered.t
-check(R.active and R.settings[1]==1 and #R.order==#T.order and R:protected(4,1)
+check(R.active and R.settings==nil and #R.order==#T.order and R:protected(4,1)
     and R.cells[0].paint==112 and R.marks[0]==15,"persistence round trip")
 local replanted=recovered.plant(4,0,4,4);replanted.ground=2
 local altered=recovered.land(-2,-3);altered.ground=9
@@ -272,33 +271,31 @@ check(recovered.land(0,0)[2][1]==5 and recovered.land(0,0).paint==0,"restore ori
 check(recovered.land(12,9)[5][1]==7 and recovered.land(12,9)[5][3]==0,"restore decorative coverage precisely")
 check(replanted[4][1]==4 and (not replanted[3] or replanted[3][1]==0),"no restoration over a new crop")
 check(not altered[1] or altered[1][1]==0,"field work cancels recovery")
-T:configure(2,1)
-T.months=8
-T:maintenance()
-check(a.paint==112,"off disables trail recovery")
-T:configure(2,2)
-T.days=1.1
+T.months=3.99
 T:maintenance(); T:network(100)
-check(a[2][1]==5 and b[2][1]==5 and b.paint==0 and not G.marks[0],"one day recovery replicated")
-for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"}}) do
+check(a.paint==112 and b.paint==112,"established path stays until four months")
+T.months=4
+T:maintenance(); T:network(100)
+check(a[2][1]==5 and b[2][1]==5 and b.paint==0 and not G.marks[0],"four-month recovery replicated")
+for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,"5 2"}}) do
     local previous=T.copy(storage)
     local file="savegame1/modSettings/DynamicTerrainDegradation.xml"
     previous[file]["trails#format"]=old[1]
     previous[file]["trails#options"]=old[2]
     local mod=machine(true,previous)
     local t=mod.t
-    check(t.active and table.concat(t.settings," ")=="3 4" and t:protected(4,1)
-        and t.cells[0].paint==112,"format "..old[1].." keeps off-field passes, recovery, zones and history")
+    check(t.active and t.settings==nil and t:protected(4,1) and t.cells[0].paint==112,
+        "format "..old[1].." keeps zones and history but retires preferences")
     local area=mod.plant(40,40,3,6);area.ground=1
-    t:pass(40,40,{},true)
-    t:pass(40,40,{},true)
-    check(area[3][1]==6 and t.cells[t.id(40,40)].n==2,"old field threshold is no longer used")
-    t:pass(40,40,{},true)
-    check(area[3][1]==1 and t:save() and previous[file]["trails#format"]==3
-        and previous[file]["trails#options"]=="3 4","new saves store just the shared threshold and recovery")
+    for i=1,3 do t:pass(40,40,{},true) end
+    check(area[3][1]==6 and t.cells[t.id(40,40)].n==3,"four passes required after upgrade")
+    check(t:save() and previous[file]["trails#format"]==4 and previous[file]["trails#options"]==nil,
+        "no preferences written in format 4")
     local again=machine(true,previous)
-    check(again.t.active and again.t.cells[again.t.id(40,40)].n==3
-        and table.concat(again.t.settings," ")=="3 4","migrated field and settings survive reload")
+    local target=again.plant(40,40,3,6);target.ground=1
+    again.t:pass(40,40,{},true)
+    check(again.t.active and target[3][1]==1 and again.t.cells[again.t.id(40,40)].n==4,
+        "saved field count survives upgrade and reaches the fourth pass")
 end
 local invalid=T.copy(storage)
 for _,xml in pairs(invalid) do xml["trails#format"]=2; xml["trails#options"]="3 6 4 2" end
@@ -320,13 +317,12 @@ check(waiting.t.active and waiting.t:historyPath()=="profile/savegame7/modSettin
     "delayed save index loads correct slot")
 local race=machine(false,{})
 local notice=race.env.DTDFrameEvent.emptyNew()
-notice.items={{kind=0,join=false,settings={1,2}}}
+notice.items={{kind=1,i=0,j=0,value=1}}
 notice:run(server)
-check(not race.t.synced,"settings broadcast cannot replace a proper join")
+check(not race.t.synced,"a tread update cannot replace a proper join")
 local multi=machine(true,{})
 local v=multi.vehicle(false,0,0)
 for i=-20,40 do multi.plant(i,0,1,4) end
-multi.t:configure(1,1)
 multi.t:trace(v,v.vehicle,-2.25,.25,1,0,.5,true)
 multi.t:trace(v,v.vehicle,2.25,.25,1,0,.5,true)
 check(#multi.t.order==10,"continuous path between high speed samples")
@@ -335,11 +331,12 @@ check(#multi.t.order==11,"no trail across a teleport")
 local fixed=multi.plant(10,5,3,5); fixed.ground=1
 multi.t:pass(10,5,v.vehicle,false)
 check(fixed[3][1]==5,"care wheel does not damage crops")
-multi.t:pass(10,5,v.vehicle,true)
+for i=1,4 do multi.t:pass(10,5,{},true) end
 check(fixed[3][1]==1,"normal tire damage")
-multi.t:configure(2,1)
-multi.t.months=3.1; multi.t:maintenance(); multi.t:maintenance()
-check(fixed[3][1]==5,"crop recovers even when grass recovery is off")
+multi.t.months=2.99; multi.t:maintenance(); multi.t:maintenance()
+check(fixed[3][1]==1,"crop does not recover early")
+multi.t.months=3; multi.t:maintenance(); multi.t:maintenance()
+check(fixed[3][1]==5,"crop recovers after three months")
 local function withOtherMods(mods)
     multi.env.g_modIsLoaded=mods
     multi.t:deleteMap()
@@ -352,49 +349,16 @@ check(withOtherMods({FS25_DynamicFarmTrails=false,FS25_DynamicTerrainDegradation
     "an inactive previous installation does not block the new version")
 check(withOtherMods({FS25_DynamicTerrainDegradation=true}),"standalone startup with only this mod enabled")
 check(withOtherMods({FS25_ExampleVehicle=true}),"unrelated active mods do not block startup")
-local function mockSettings(m)
-    local row={}
-    function row:clone()
-        local option={setTexts=function(o,values) o.values=values end,
-            setDisabled=function(o,b) o.disabled=b end,
-            setState=function(o,v) o.value=v end,getState=function(o) return o.value end,
-            setCallback=function(o,_,name) o.click=name end}
-        return {elements={option,{setText=function(o,v) o.label=v end}}}
-    end
-    local page={name="Test",generalSettingsLayout={elements={},invalidateLayout=function() end},
-        multiVolumeVoiceBox=row,controlsList={}}
-    m.t:showSettings(page)
-    m.t:showSettings(page)
-    assert(#page.controlsList==2)
-    assert(page.controlsList[1].elements[2].label=="passes" and page.controlsList[2].elements[2].label=="recovery")
-    return page.dtdMenu
-end
-local guestMenu=mockSettings(guest)
-local hostMenu=mockSettings(host)
-local wear,recovery=hostMenu.options[1],hostMenu.options[2]
-check(guestMenu.options[1].disabled and guestMenu.options[2].disabled and not wear.disabled
-    and not recovery.disabled,"only the host can edit both options")
-check(#hostMenu.options==2 and table.concat(wear.values," ")=="1 2 3 4 5"
-    and table.concat(recovery.values," ")=="off day month two three","only wear passes and trail recovery appear")
-local function selectValue(opt,value)
-    opt:setState(value)
-    opt.target[opt.click](opt.target)
-end
-selectValue(wear,2)
-selectValue(recovery,4)
-check(table.concat(G.settings," ")=="2 4" and guestMenu.options[1]:getState()==2
-    and guestMenu.options[2]:getState()==4,"both host choices reach the guest menu")
 local fresh=host.plant(30,0,3,5);fresh.ground=2
 local clientFresh=guest.plant(30,0,3,5);clientFresh.ground=2
 local wild=host.plant(31,0,2,5)
 local clientWild=guest.plant(31,0,2,5)
-repeatPass(1,30,0); repeatPass(1,31,0)
+repeatPass(3,30,0); repeatPass(3,31,0)
 check(fresh[3][1]==5 and clientFresh[3][1]==5 and wild[2][1]==5 and clientWild[2][1]==5,
     "both field crops and wild grass survive below the shared threshold")
 repeatPass(1,30,0); repeatPass(1,31,0)
 check(fresh[3][1]==1 and clientFresh[3][1]==1 and wild[2][1]==0 and clientWild[2][1]==0,
-    "one wear setting changes crops and grass together on both peers")
-selectValue(wear,1)
+    "fixed wear threshold affects crops and grass together on both peers")
 local soft,bare=host.land(33,0),host.land(34,0)
 bare.ground=7
 repeatPass(5,33,0)
@@ -402,22 +366,183 @@ repeatPass(5,34,0)
 check(not T.cells[T.id(33,0)] and not T.cells[T.id(34,0)] and soft.paint==0 and bare.paint==0,
     "generic empty ground and bare cultivated soil stay untouched")
 soft.terrain=host.env.FieldGroundType.GRASS
-repeatPass(5,33,0)
+repeatPass(20,33,0)
 check(soft.paint==112 and guest.land(33,0).paint==112,"soft ground tagged as grass can form trails without foliage")
 local road=host.land(35,0)
 road.terrain,road.depth=soft.terrain,0
 repeatPass(5,35,0)
 check(not T.cells[T.id(35,0)] and road.paint==0,"hard ground overrides a hidden grass tag")
-check(G.marks[T.id(33,0)]==15 and #T.settings==2,"treads are automatic without an extra setting")
+check(G.marks[T.id(33,0)]==15 and T.settings==nil,"treads are automatic without an extra setting")
+-- Use the wheel callbacks so that AI classification and driver changes run
+-- through the same entry points as an FS25 vehicle.
+local function worker(m,i,j,towed)
+    local wd=m.vehicle(false,i*.5+.25,j*.5+.25)
+    local root=towed and m.vehicle(false,0,0).vehicle or wd.vehicle
+    wd.vehicle.spec_enterable.isControlled=false
+    root.spec_enterable.isControlled=false
+    root.ai=true
+    function root:getIsAIActive() return self.ai end
+    function wd.vehicle:getRootVehicle() return root end
+    return wd,root
+end
+local function travel(m,wd,passes,allow)
+    for n=1,passes do
+        m.t:advance(6100)
+        m.drive(wd,16,allow)
+        m.t:network(100)
+    end
+end
+
+do
+    local wd,root=worker(host,50,0,false)
+    local native=host.plant(50,0,2,5)
+    local copy=guest.plant(50,0,2,5)
+    local id=T.id(50,0)
+    travel(host,wd,3,false)
+    check(native[2][1]==5 and T.cells[id].n==3,"unattended AI counts while native crop destruction is blocked")
+    travel(host,wd,1,false)
+    check(native[2][1]==0 and copy[2][1]==0 and G.marks[id]==1,"AI creates synchronized grass tracks")
+    local _,_,_,d=wd.vehicle:updateTireTrackNode({wheel=wd.wheel,linkNode=wd.wheel.repr},true)
+    check(d>.01,"AI renders enhanced tire impressions")
+    travel(host,wd,6,false)
+    check(native.paint==32 and copy.paint==32,"AI paints light dirt on both peers")
+    local trailer=worker(host,51,0,true)
+    local shrubs=host.plant(51,0,5,4)
+    local clientShrubs=guest.plant(51,0,5,4)
+    travel(host,trailer,20,false)
+    check(shrubs[5][1]==0 and clientShrubs[5][1]==0 and shrubs.paint==112 and clientShrubs.paint==112,
+        "AI trailer wheels wear decorative foliage and form established paths")
+    travel(host,worker(host,9,2,false),20,false)
+    check(protected[2][1]==4 and not T.cells[T.id(9,2)],"protected area also blocks AI")
+    root.ai=false
+    travel(host,wd,1,true)
+    check(T.cells[id].n==10,"parked or unattended equipment cannot make passes after AI stops")
+    root.spec_enterable.isControlled=true
+    travel(host,wd,1,true)
+    check(T.cells[id].n==11,"manual and AI passes share off-field history")
+end
+
+for _,fruit in ipairs({1,3}) do
+    for _,towed in ipairs({false,true}) do
+        local i=60+fruit+(towed and 10 or 0)
+        local id=T.id(i,0)
+        local wd,root=worker(host,i,0,towed)
+        local field=host.plant(i,0,fruit,5);field.ground=2
+        local copy=guest.plant(i,0,fruit,5);copy.ground=2
+        local desc=(fruit==1 and "planted grass" or "standing crops")..(towed and " under trailer" or " under tractor")
+        travel(host,wd,20,false)
+        check(not T.cells[id] and field[fruit][1]==5 and copy[fruit][1]==5 and field.paint==0,
+            desc.." receive no AI passes")
+        root.spec_enterable.isControlled=true
+        travel(host,wd,5,true)
+        host.env.WheelDestruction.destroyFruitArea(wd,i*.5,0,i*.5+.5,0,i*.5,.5)
+        check(not wd.native and not T.cells[id],"AI takes priority over a seated player and allow flag for "..desc)
+        root.ai=false
+        travel(host,wd,3,true)
+        local c=T.cells[id]
+        check(c.n==3 and field[fruit][1]==5,"AI stored no damage for a future driver on "..desc)
+        root.ai=true
+        local stamp=c.months
+        T.months=T.months+.1
+        travel(host,wd,6,false)
+        check(c.n==3 and c.months==stamp and field[fruit][1]==5 and copy[fruit][1]==5,
+            "AI cannot complete or extend partial damage on "..desc)
+        root.ai=false
+        travel(host,wd,1,true)
+        check(field[fruit][1]~=5 and copy[fruit][1]==field[fruit][1] and field.ground==2,
+            "fourth manual pass still works on "..desc)
+    end
+end
+
+do
+    local sim=machine(true,{})
+    local wd,root=worker(sim,0,0,true)
+    local crop=sim.plant(2,0,3,5);crop.ground=2
+    for pass=1,3 do sim.t:pass(2,0,{},true) end
+    root.spec_enterable.isControlled=true
+    root.ai=false
+    sim.drive(wd,16,true)
+    root.ai=true
+    wd.wheel.repr.x=1.25
+    sim.t:advance(150);sim.drive(wd,16,false)
+    root.ai=false
+    wd.wheel.repr.x=2.25
+    sim.t:advance(150);sim.drive(wd,16,true)
+    check(crop[3][1]==5 and sim.t.cells[sim.t.id(2,0)].n==3,
+        "rapid handover cannot assign an AI-only segment to the player")
+    wd.vehicle.getIsAIActive=function() return true end
+    wd.wheel.repr.x=1.25
+    travel(sim,wd,1,true)
+    check(crop[3][1]==5,"implement AI status also protects the crop")
+    wd.vehicle.getIsAIActive=nil
+    wd.isCareWheel=true
+    travel(sim,wd,1,true)
+    wd.isCareWheel=false
+    travel(sim,wd,1,false)
+    check(crop[3][1]==5 and sim.t.cells[sim.t.id(2,0)].n==3,"care tires and blocked foliage do not advance crop wear")
+end
+
+for _,stage in ipairs({{4,0,1},{9,0,1},{10,32,2},{14,32,2},{15,72,3},{19,72,3},{20,112,4},{26,112,4}}) do
+    local sim=machine(true,{})
+    local field=sim.plant(0,0,2,5)
+    local wd=worker(sim,0,0,false)
+    travel(sim,wd,stage[1],false)
+    sim.t.months=stage[3]-.01
+    sim.t:maintenance()
+    check(field[2][1]==0 and field.paint==stage[2],"retain stage until due at "..stage[1].." passes")
+    sim.t.months=stage[3]
+    sim.t:maintenance()
+    check(field[2][1]==5 and field.paint==0 and not sim.t.marks[0] and not sim.t.cells[0],
+        "recover after "..stage[3].." months at "..stage[1].." passes")
+end
+
+do
+    local sim=machine(true,{})
+    local wd=worker(sim,0,0,false)
+    local area=sim.plant(0,0,2,5)
+    travel(sim,wd,10,false)
+    sim.t.months=1.5
+    travel(sim,wd,1,false)
+    sim.t.months=2
+    sim.t:maintenance()
+    check(area.paint==32,"fresh AI traffic postpones off-field recovery")
+    sim.t.months=3.5
+    sim.t:maintenance()
+    check(area[2][1]==5 and area.paint==0,"off-field recovery uses the last pass")
+    local wheat=sim.plant(2,0,3,5);wheat.ground=2
+    for i=1,4 do sim.t:pass(2,0,{},true) end
+    sim.t.months=5
+    sim.t:pass(2,0,{},true)
+    sim.t.months=6.5;sim.t:maintenance()
+    check(wheat[3][1]==1,"manual traffic can delay crop recovery")
+    travel(sim,worker(sim,2,0,true),2,false)
+    sim.t.months=8;sim.t:maintenance()
+    check(wheat[3][1]==5,"AI traffic cannot delay crop recovery")
+end
+
+do
+    local sim=machine(true,{})
+    local calendar=sim.env.g_currentMission.environment
+    calendar.daysPerPeriod=3
+    local area=sim.plant(0,0,2,5)
+    travel(sim,worker(sim,0,0,false),10,false)
+    calendar.currentDay=6
+    sim.t:update(16)
+    check(area.paint==32,"light dirt remains through five days of three-day months")
+    calendar.currentDay=7
+    sim.t:update(16)
+    check(area.paint==0 and area[2][1]==5,"light dirt recovers after two full three-day months")
+end
+
 local traffic=machine(true,{})
 local tracker=traffic.t
-tracker:configure(1,1)
 local lengths={}
 traffic.env.g_server.broadcastEvent=function(_,event) table.insert(lengths,#event.items) end
 tracker.net.peers[client]={}
 local tractor=traffic.vehicle(true,0,0)
 for i=1,1000 do
     traffic.plant(i,0,2,4)
+    for pass=1,3 do tracker:pass(i,0,{},true) end
     tracker:pass(i,0,tractor.vehicle,true)
 end
 for _=1,10 do tracker:network(50) end
@@ -432,8 +557,7 @@ check(#tracker.order==0 and next(tracker.cells)==nil,"incremental recovery drain
 local cycle=machine(true,{})
 local s=cycle.t
 local field=cycle.plant(0,0,1,5)
-s:configure(1,1)
-s:pass(0,0,{},true)
+for i=1,4 do s:pass(0,0,{},true) end
 s:setZones({{name="Keep",points={{x=-2,z=-2},{x=2,z=-2},{x=2,z=2},{x=-2,z=2}}}})
 s.months=4; s:maintenance()
 check(field[1][1]==0,"newly protected ground blocks pending recovery")

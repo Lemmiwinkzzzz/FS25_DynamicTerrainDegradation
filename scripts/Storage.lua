@@ -31,22 +31,24 @@ local function tuple(xml,key,n)
     if #t==n then return t end
 end
 
--- Validate the complete original tuple before folding the two pass counts
--- into one. The old off-field count becomes the common wear threshold.
-local layouts={
-    [1]={5,2,5,5,2}, -- passes, mode, field passes, recovery, treads
-    [2]={5,5,5,2},   -- passes, field passes, recovery, treads
-    [3]=T.limits
+-- Read the old preferences only to validate files from earlier versions.
+-- Version 4 stores wear history, the calendar and protected areas.
+local legacyLimits={
+    [1]={5,2,5,5,2},
+    [2]={5,5,5,2},
+    [3]={5,5}
 }
 function T:readData(xml)
     local format=getXMLInt(xml,"trails#format")
-    local limits=layouts[format]
-    if not limits then return false end
-    local settings=tuple(xml,"trails#options",#limits)
+    if format~=4 then
+        local limits=legacyLimits[format]
+        if not limits then return false end
+        local values=tuple(xml,"trails#options",#limits)
+        if not values then return false end
+        for i,v in ipairs(values) do if not validInt(v,1,limits[i]) then return false end end
+    end
     local clock=tuple(xml,"trails#age",2)
-    if not clock or not settings then return false end
-    for i,v in ipairs(settings) do if not validInt(v,1,limits[i]) then return false end end
-    if format<3 then settings={settings[1],settings[#settings-1]} end
+    if not clock then return false end
     local zones={}
     local nz=getXMLInt(xml,"trails#zones")
     if not validInt(nz,0,64) then return false end
@@ -62,7 +64,6 @@ function T:readData(xml)
         zones[i]=zone
     end
     self:setZones(zones)
-    self.settings=settings
     self.days,self.months=clock[1],clock[2]
     local size=getXMLInt(xml,"trails#size")
     if not validInt(size,0,10000000) then return false end
@@ -117,8 +118,7 @@ function T:save()
     if not file then return false end
     local xml=createXMLFile("DTDWrite",file,"trails")
     if not xml or xml==0 then return false end
-    setXMLInt(xml,"trails#format",3)
-    setXMLString(xml,"trails#options",table.concat(self.settings," "))
+    setXMLInt(xml,"trails#format",4)
     setXMLString(xml,"trails#age",table.concat({self.days,self.months}," "))
     setXMLInt(xml,"trails#zones",#self.zones)
     for i,z in ipairs(self.zones) do

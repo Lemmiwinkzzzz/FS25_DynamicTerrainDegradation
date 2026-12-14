@@ -3,10 +3,15 @@ local T=DTD
 local function driver(vehicle)
     if not vehicle then return end
     local v=vehicle.getRootVehicle and vehicle:getRootVehicle() or vehicle
-    if v.getIsAIActive and v:getIsAIActive() then return end
+    -- An unattended worker may have no player control flag. Check the tractor
+    -- and implement before considering any seated or remote driver.
+    if (v.getIsAIActive and v:getIsAIActive())
+        or (vehicle~=v and vehicle.getIsAIActive and vehicle:getIsAIActive()) then
+        return v,true
+    end
     -- isEntered is local to one PC. isControlled also represents guests.
     if (v.getIsControlled and v:getIsControlled()) or (v.spec_enterable and v.spec_enterable.isControlled)
-        or (v.getIsEntered and v:getIsEntered()) or v==g_currentMission.controlledVehicle then return v end
+        or (v.getIsEntered and v:getIsEntered()) or v==g_currentMission.controlledVehicle then return v,false end
 end
 
 local function groundContact(physics)
@@ -50,13 +55,15 @@ end
 
 -- Rasterize the path of each actual tire, including dual and trailer wheels.
 -- Break the segment after teleporting, lifting a wheel or changing drivers.
-function T:trace(node,root,x,z,dx,dz,width,allow)
+function T:trace(node,root,x,z,dx,dz,width,allow,ai)
     if not T.finite(x) or not T.finite(z) then return end
     local old=self.routes[node]
     local distance=old and math.sqrt((x-old.x)^2+(z-old.z)^2) or 0
-    local join=old and old.root==root and self.tick-old.time<500 and distance<6
+    -- Never apply a new driver's crop permissions to the preceding segment.
+    local join=old and old.root==root and old.ai==ai and old.allow==allow
+        and self.tick-old.time<500 and distance<6
     if join and distance<.18 then return end
-    self.routes[node]={x=x,z=z,time=self.tick,root=root}
+    self.routes[node]={x=x,z=z,time=self.tick,root=root,allow=allow,ai=ai}
     local steps=join and math.max(1,math.ceil(distance/.33)) or 1
     local bands=math.max(1,math.ceil(math.min(width,4)/.5))
     for a=1,steps do
@@ -75,23 +82,37 @@ function T:wheel(wd,allow)
     if not self.host then return end
     local wheel=wd.wheel
     local v=wd.vehicle
-    if not wheel or not wheel.repr or not groundContact(wheel.physics) then return end
-    local root=driver(v)
-    if not root or math.abs(root.lastSpeedReal or v.lastSpeedReal or 0)<=.0002 then return end
+    local root,ai=driver(v)
+    if not root or not wheel or not wheel.repr or not groundContact(wheel.physics) then
+        for _,n in ipairs(wd.destructionNodes or {}) do self.routes[n]=nil end
+        return
+    end
+    if math.abs(root.lastSpeedReal or v.lastSpeedReal or 0)<=.0002 then
+        -- The driver can change while the vehicle is stopped.
+        for _,n in ipairs(wd.destructionNodes or {}) do
+            local route=self.routes[n]
+            if route and (route.ai~=ai or route.root~=root) then self.routes[n]=nil end
+        end
+        return
+    end
+    local allowCrop=not ai and allow==true and not wd.isCareWheel
     local dx,_,dz=localDirectionToWorld(wheel.repr,1,0,0)
     local d=math.sqrt(dx*dx+dz*dz)
     if d<.01 then return end
     for _,n in ipairs(wd.destructionNodes or {}) do
         if n.node then
             local x,_,z=getWorldTranslation(n.node)
-            self:trace(n,root,x,z,dx/d,dz/d,n.width or wheel.physics.width or .5,allow==true and not wd.isCareWheel)
+            self:trace(n,root,x,z,dx/d,dz/d,n.width or wheel.physics.width or .5,allowCrop,ai)
         end
     end
 end
 
 local function nativeCrop(wd,original,x0,z0,x1,z1,x2,z2,...)
     -- FS25 also runs wheel destruction near remote vehicles on clients.
-    if T.active and driver(wd.vehicle) then
+    if not T.active then return original(wd,x0,z0,x1,z1,x2,z2,...) end
+    local root,ai=driver(wd.vehicle)
+    if ai then return end
+    if root then
         local x,z=(x1+x2)*.5,(z1+z2)*.5
         local i,j=math.floor(x*2),math.floor(z*2)
         local _,kind=T:classify(i,j,nil,true)
@@ -123,7 +144,6 @@ function T:loadMap()
         end)
         WheelDestruction.destroyFruitArea=Utils.overwrittenFunction(WheelDestruction.destroyFruitArea,nativeCrop)
         FSBaseMission.saveSavegame=Utils.appendedFunction(FSBaseMission.saveSavegame,function() T:save() end)
-        self:hookMenu()
         self:hookEditor()
     end
 end
@@ -164,7 +184,6 @@ function T:update(dt)
         end
         self.active=true
         self.synced=self.host
-        self:refreshMenu()
         print("[DTD] Dynamic Terrain Degradation "..self.version.." ready ("..(self.host and "host" or "client")..")")
     end
     if not self.active then return end
@@ -184,7 +203,6 @@ end
 function T:deleteMap()
     self.active,self.starting=false,false
     self:closeEditor()
-    self.menu=nil
     self:reset()
 end
 

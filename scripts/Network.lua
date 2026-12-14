@@ -17,14 +17,19 @@ function DTDJoinEvent:run(connection)
     for k,c in pairs(T.cells) do
         if T.marks[k] or #c.patches>0 then peer.keys[#peer.keys+1]=k end
     end
-    T:syncConfig(connection)
+    connection:sendEvent(DTDFrameEvent.emptyNew())
 end
 
 DTDFrameEvent={}
 local frameMT=Class(DTDFrameEvent,Event)
 InitEventClass(DTDFrameEvent,"DTDFrameEvent")
 
-function DTDFrameEvent.emptyNew() return Event.new(frameMT) end
+-- An empty server frame acknowledges the join, even on a new save.
+function DTDFrameEvent.emptyNew()
+    local event=Event.new(frameMT)
+    event.items={}
+    return event
+end
 local function frame(items)
     local event=DTDFrameEvent.emptyNew()
     event.items=items
@@ -35,26 +40,21 @@ function DTDFrameEvent:writeStream(s,connection)
     streamWriteUIntN(s,#self.items,6)
     for _,v in ipairs(self.items) do
         streamWriteUIntN(s,v.kind,2)
-        if v.kind==0 then
-            streamWriteBool(s,v.join)
-            for i=1,#T.limits do streamWriteUIntN(s,v.settings[i],3) end
+        streamWriteInt32(s,v.i)
+        streamWriteInt32(s,v.j)
+        if v.kind==2 then
+            local p=v.patch
+            streamWriteInt32(s,v.ground)
+            streamWriteBool(s,v.reverse)
+            streamWriteString(s,p.name)
+            streamWriteUIntN(s,p.first,5)
+            streamWriteUIntN(s,p.bits,5)
+            streamWriteUIntN(s,p.part,3)
+            streamWriteInt32(s,p.count)
+            streamWriteUIntN(s,p.before,16)
+            streamWriteUIntN(s,p.after,16)
         else
-            streamWriteInt32(s,v.i)
-            streamWriteInt32(s,v.j)
-            if v.kind==2 then
-                local p=v.patch
-                streamWriteInt32(s,v.ground)
-                streamWriteBool(s,v.reverse)
-                streamWriteString(s,p.name)
-                streamWriteUIntN(s,p.first,5)
-                streamWriteUIntN(s,p.bits,5)
-                streamWriteUIntN(s,p.part,3)
-                streamWriteInt32(s,p.count)
-                streamWriteUIntN(s,p.before,16)
-                streamWriteUIntN(s,p.after,16)
-            else
-                streamWriteUIntN(s,v.value,8)
-            end
+            streamWriteUIntN(s,v.value,8)
         end
     end
 end
@@ -63,28 +63,22 @@ function DTDFrameEvent:readStream(s,connection)
     self.items={}
     for n=1,streamReadUIntN(s,6) do
         local v={kind=streamReadUIntN(s,2)}
-        if v.kind==0 then
-            v.join=streamReadBool(s)
-            v.settings={}
-            for i=1,#T.limits do v.settings[i]=streamReadUIntN(s,3) end
+        v.i=streamReadInt32(s)
+        v.j=streamReadInt32(s)
+        if v.kind==2 then
+            v.ground=streamReadInt32(s)
+            v.reverse=streamReadBool(s)
+            local p={}
+            p.name=streamReadString(s)
+            p.first=streamReadUIntN(s,5)
+            p.bits=streamReadUIntN(s,5)
+            p.part=streamReadUIntN(s,3)
+            p.count=streamReadInt32(s)
+            p.before=streamReadUIntN(s,16)
+            p.after=streamReadUIntN(s,16)
+            v.patch=p
         else
-            v.i=streamReadInt32(s)
-            v.j=streamReadInt32(s)
-            if v.kind==2 then
-                v.ground=streamReadInt32(s)
-                v.reverse=streamReadBool(s)
-                local p={}
-                p.name=streamReadString(s)
-                p.first=streamReadUIntN(s,5)
-                p.bits=streamReadUIntN(s,5)
-                p.part=streamReadUIntN(s,3)
-                p.count=streamReadInt32(s)
-                p.before=streamReadUIntN(s,16)
-                p.after=streamReadUIntN(s,16)
-                v.patch=p
-            else
-                v.value=streamReadUIntN(s,8)
-            end
+            v.value=streamReadUIntN(s,8)
         end
         self.items[n]=v
     end
@@ -93,15 +87,9 @@ end
 
 function DTDFrameEvent:run(connection)
     if not connection:getIsServer() or g_server~=nil or not T.active or not T.world then return end
+    if #self.items==0 then T.synced=true; return end
     for _,v in ipairs(self.items) do
-        if v.kind==0 then
-            for i,limit in ipairs(T.limits) do
-                if v.settings[i]<1 or v.settings[i]>limit then return end
-            end
-            T.settings=v.settings
-            if v.join then T.synced=true end
-            T:refreshMenu()
-        elseif v.kind==1 then
+        if v.kind==1 then
             T.marks[T.id(v.i,v.j)]=v.value>0 and v.value or nil
         elseif v.kind==2 then
             if T:ground(v.i,v.j)==v.ground then T:transition(v,v.patch,v.reverse) end
@@ -109,12 +97,6 @@ function DTDFrameEvent:run(connection)
             T:paintCell(v,v.value)
         end
     end
-end
-
-function T:syncConfig(connection)
-    if not self.host or not g_server then return end
-    local event=frame({{kind=0,settings=T.copy(self.settings),join=connection~=nil}})
-    if connection then connection:sendEvent(event) else g_server:broadcastEvent(event,false) end
 end
 
 function T:emit(change)

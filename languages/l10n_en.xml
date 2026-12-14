@@ -1,16 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <l10n>
   <texts>
-    <text name="dtd_passes" text="Wear Passes" />
-    <text name="dtd_passesHelp" text="Passes before grass, decorative ground cover and eligible standing crops show wear." />
-    <text name="dtd_recovery" text="Trail Recovery Time" />
-    <text name="dtd_recoveryHelp" text="Time for vegetation to grow back after traffic stops. Damaged crops always recover over three months." />
-    <text name="dtd_off" text="Off" />
-    <text name="dtd_day" text="1 day" />
-    <text name="dtd_month" text="1 month" />
-    <text name="dtd_two" text="2 months" />
-    <text name="dtd_three" text="3 months" />
-    <text name="dtd_host" text=" (host settings)" />
     <text name="dtd_intro" text="Select a zone or start drawing." />
     <text name="dtd_cancelled" text="Draft cancelled." />
     <text name="dtd_discard" text="Cancel again to discard edits." />

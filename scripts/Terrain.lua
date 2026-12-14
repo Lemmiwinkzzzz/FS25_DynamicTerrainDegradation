@@ -145,7 +145,9 @@ end
 
 function T:classify(i,j,old,allowCrop)
     local g,terrain=self:ground(i,j)
-    if not g then return end
+    -- Native tire tracks still render on fields. Reject protected traffic
+    -- before any planted grass or crop counters, timers or patches change.
+    if not g or (g~=-1 and not allowCrop) then return end
     local w=self.world
     local c=old or {i=i,j=j}
     local r,state,unknown=self:plant(i,j)
@@ -162,11 +164,15 @@ function T:classify(i,j,old,allowCrop)
     end
     if not r then
         r=present(w.grass,c)
-        if not r and allowCrop then r=present(w.crops,c) end
+        if not r then r=present(w.crops,c) end
+    end
+    if old and old.kind=="crop" and old.ground==g and #old.patches>0
+            and (not r or r.key==old.fruit) and self:stillDamaged(old) then
+        return g,"crop",old.fruit,true
     end
     if r and r.grass then return g,"grass",r.key end
     if not r and old and old.kind=="grass" and old.ground==g then return g,"grass",old.fruit end
-    if not allowCrop or not r then return end
+    if not r then return end
     if state==nil then
         local sum,count=sample(r,c,0)
         if count and count>0 then state=math.floor(sum/count+.5) end

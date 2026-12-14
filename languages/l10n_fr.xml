@@ -1,16 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <l10n>
   <texts>
-    <text name="dtd_passes" text="Passages avant usure" />
-    <text name="dtd_passesHelp" text="Nombre de passages avant que l’herbe, la végétation décorative et les cultures sensibles ne soient abîmées." />
-    <text name="dtd_recovery" text="Délai de repousse" />
-    <text name="dtd_recoveryHelp" text="Repousse après le dernier passage. Les cultures récupèrent sur trois mois." />
-    <text name="dtd_off" text="Non" />
-    <text name="dtd_day" text="1 jour" />
-    <text name="dtd_month" text="1 mois" />
-    <text name="dtd_two" text="2 mois" />
-    <text name="dtd_three" text="3 mois" />
-    <text name="dtd_host" text=" (réglages de l’hôte)" />
     <text name="dtd_intro" text="Sélectionnez ou tracez une zone." />
     <text name="dtd_cancelled" text="Tracé annulé." />
     <text name="dtd_discard" text="Annulez à nouveau pour abandonner." />

@@ -1,16 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <l10n>
   <texts>
-    <text name="dtd_passes" text="Überfahrten bis zur Abnutzung" />
-    <text name="dtd_passesHelp" text="Anzahl der Überfahrten, bis Gras, Bodenbewuchs und empfindliche Feldfrüchte Schaden nehmen." />
-    <text name="dtd_recovery" text="Erholungszeit der Spuren" />
-    <text name="dtd_recoveryHelp" text="Erholung nach der letzten Fahrt. Feldfrüchte erholen sich über drei Monate." />
-    <text name="dtd_off" text="Aus" />
-    <text name="dtd_day" text="1 Tag" />
-    <text name="dtd_month" text="1 Monat" />
-    <text name="dtd_two" text="2 Monate" />
-    <text name="dtd_three" text="3 Monate" />
-    <text name="dtd_host" text=" (Host-Einstellungen)" />
     <text name="dtd_intro" text="Gebiet wählen oder zeichnen." />
     <text name="dtd_cancelled" text="Entwurf verworfen." />
     <text name="dtd_discard" text="Zum Verwerfen erneut abbrechen." />

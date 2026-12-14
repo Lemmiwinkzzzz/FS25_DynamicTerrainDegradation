@@ -1,22 +1,26 @@
-# Player-hosted acceptance tests
+# Player-hosted tests for 0.2.0.0
 
-Use an isolated save. Start with a base map, two ordinary tractors and only Dynamic Terrain Degradation enabled. Take screenshots from both PCs at matching locations. Distinguish short-lived tire graphics from vegetation actually being removed. Check the ground after moving the vehicle away.
+Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
+
+## AI workers and contract safety
+
+1. Select a harvest contract. Enable crop destruction. Save before the first pass. Run the same route with and without the mod from separate copies of this save. Let AI wheels and a trailer cross standing crops during turns. Check that only the header removes crops. Compare the delivered quantities and contract completion.
+2. Drive an AI mower over planted grass with the mower raised. Check the grass after repeated passes. Lower the mower and verify that it still cuts. Repeat with and without a player in the cab.
+3. Drive over standing wheat three times with ordinary tires. Let an AI worker drive over the same strip. Take control as soon as the wheels clear it. The crop must remain intact until the fourth manual pass. Repeat with a guest driver, a trailer and planted grass.
+4. Route AI and player vehicles across the same wild grass. Check for vegetation loss at four passes and dirt at 10, 15 and 20 passes. Check that FS25 tire impressions still appear on suitable field soil with tire tracks enabled.
+
+## Wear, recovery and multiplayer
 
 | Test | Procedure | Expected result |
 | --- | --- | --- |
-| Guest driving | Host stays on foot. Set Wear Passes to 1. Guest crosses untouched wild grass. | Both PCs see the same vegetation clear. |
-| Two farms | Drive simultaneously on different farms, then swap tractors. | Both drivers continue making trails. |
-| Distance | Leave the host far from a guest, then drive to the guest's location. | The host sees changes made out of view. |
-| Repeated traffic | Set Wear Passes to 4. Drive the same line with at least 7 seconds between passes. | Vegetation clears around 4 passes. On suitable ground, dirt progresses around 10, 15 and 20. |
-| Ground safety | Cross asphalt, concrete, gravel, bare cultivated soil, a field edge and a wooded verge. | Hard surfaces stay intact. Supported decorative vegetation on soft ground wears. |
-| Default settings | Open Game Settings on both PCs with a fresh save. Enable FS25 crop destruction. Drive the same line through grass and mature wheat four times with ordinary tires, waiting at least 7 seconds between passes. | Both menus show only Wear Passes (4) and Trail Recovery Time (3 months). Only the host can edit them. Both surfaces wear on the fourth pass without selecting a mode. |
-| Mod rename | Replace the previous ZIP on both PCs. Open a backup from 0.1.2.1 with the renamed mod selected, change a setting, save and reload. | Existing wear and protected areas carry over. The new XML stores the changed setting. The previous XML stays untouched. |
-| Upgrade | Load backups from both 0.1.0.0 modes and from 0.1.1.0 with different pass counts. Check settings, trails and protected areas. Save and rejoin. | Wear Passes matches the old off-field value. Recovery time, existing wear and zones persist. Tread enhancement follows the game’s graphics settings. |
-| Gradual fields | Enable FS25 crop damage. Set Wear Passes to 3. Try mature wheat, cut stubble, planted grass, narrow care tires and another farm's crop. | Eligible standing crops and planted grass wear gradually. Stubble follows the game. Care tires spare standing crops. No dirt is painted over planted grass. |
-| Protected area | As host draw, name, change, undo and save a boundary. Have a guest cross the line. | No new mod edits inside. Check rotation, zoom and that entering nearby vehicles still works after closing the editor. |
-| Late join | Make a dirt path before inviting a guest. Disconnect and reconnect a second time after more driving. | Compare dirt, vegetation, tread visibility and read-only menu values. |
-| Persistence | Save after two passes at a threshold of three. Restart FS25. Wait 7 seconds and make the third pass. | History, options and zones persist. The third pass clears grass. |
-| Recovery | Set Trail Recovery Time to one day. Leave two worn paths unused, rework one into a field, and advance a full day. Replant a damaged crop with another type and advance three months. | Only unchanged patches recover. New field work and the replacement crop remain untouched. |
-| Compatibility | Repeat on the intended mod map and with any decorative foliage and ground texture extensions. | Check the layer counts and dirt index in the log and compare the same routes. |
+| Controls | Open game settings on both PCs. Press Ctrl + Shift + M on foot. | No mod settings appear. Only the host can open the area editor. |
+| Protection | Draw, name, edit and save a boundary. Drive across it with a guest and an AI worker. | No new mod changes occur inside the boundary. Check camera controls and vehicle entry after closing the editor. |
+| Ground | Cross hard surfaces, bare tilled soil, a wooded verge and a field edge. | Only suitable soft surfaces develop dirt paths. |
+| Field protection | Cross mature wheat and planted grass with care tires. Repeat with ordinary tires and crop destruction disabled. | Neither test adds crop damage. |
+| Recovery | Stop at 4, 10, 15 and 20 passes on separate strips of wild grass. Advance time. | Each strip recovers after 1, 2, 3 and 4 in-game months respectively. Further traffic resets that strip's timer. |
+| Field recovery | Damage planted grass and wheat manually. Send AI over both. Replant part of the wheat with another crop. | Unchanged grass and wheat recover after one and three months respectively. AI passes do not delay recovery. The new crop remains intact. |
+| Guest and late join | Have a guest drive far from the host. Change farms and tractors. Reconnect after more driving. | Compare vegetation, dirt and tire marks on both PCs. |
+| Save and load | Save after three passes on wild grass. Restart and make one more pass. | The fourth pass clears the grass. Protected areas remain in place. |
+| Upgrade | Load backup saves from earlier versions with different settings. Save and reload. | Wear history and protected areas persist. The fixed wear and recovery values apply. |
 
-If anything differs, record the first failing row, whether the host or guest drove, vehicle and tire choice, game version, map, settings and the relevant sections of both logs. Keep the save before the failing step when possible.
+Repeat on the intended map. For each failure, record the map, FS25 version, driver, vehicle, tires and first failed step. Keep both logs and a save from before the failure.

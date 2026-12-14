@@ -1,16 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <l10n>
   <texts>
-    <text name="dtd_passes" text="Проїзди до зносу" />
-    <text name="dtd_passesHelp" text="Кількість проїздів до пошкодження трави, декоративної рослинності й чутливих культур." />
-    <text name="dtd_recovery" text="Час відновлення колії" />
-    <text name="dtd_recoveryHelp" text="Відлік після останнього проїзду. Посіви відновлюються за три місяці." />
-    <text name="dtd_off" text="Вимк." />
-    <text name="dtd_day" text="1 день" />
-    <text name="dtd_month" text="1 місяць" />
-    <text name="dtd_two" text="2 місяці" />
-    <text name="dtd_three" text="3 місяці" />
-    <text name="dtd_host" text=" (налаштування хоста)" />
     <text name="dtd_intro" text="Виберіть або накресліть зону." />
     <text name="dtd_cancelled" text="Чернетку скасовано." />
     <text name="dtd_discard" text="Повторіть скасування для виходу без збереження." />
