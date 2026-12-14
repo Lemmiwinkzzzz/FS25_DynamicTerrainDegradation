@@ -5,9 +5,13 @@
 ## Install
 
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
-2. Download [FS25_DynamicTerrainDegradation.zip](./FS25_DynamicTerrainDegradation.zip?raw=true). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
+2. Download [FS25_DynamicTerrainDegradation.zip](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest/download/FS25_DynamicTerrainDegradation.zip). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
 4. Check for `[DTD] Dynamic Terrain Degradation 0.1.3.1 ready` in each player's `log.txt`. For a quick test, set **Wear Passes** to **1** and have a guest drive through wild grass while the host watches on foot.
+
+## Updates
+
+The mod includes a [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) for Silo update checks. If you update manually, replace the ZIP with the latest release on every PC.
 
 ## Upgrading from an earlier build
 
@@ -39,7 +43,7 @@ Select an area to edit, rename, locate or delete it. Each save supports 64 zones
 - On joining, a guest receives settings, visible tread marks and still-valid vegetation changes in batches. Current terrain paint on join relies on FS25's map transfer. Live vegetation, paint, recovery and visibility changes are sent by the host. Clients cannot submit map edits.
 - The host saves wear, recovery, settings and zones to `savegameN/modSettings/DynamicTerrainDegradation.xml`. An unknown save format pauses changes instead of overwriting it.
 - The grid, wheel sampling and gradual recovery produce a distinct path shape. Maps need recognizable vegetation, terrain depth and a dirt layer for every effect. The two settings and editor support English, German, French, Russian and Ukrainian.
-- This is a test build. Automated tests simulate a host and guests. Live sessions with multiple players, different maps and long-running saves still need field testing. See [the checklist](TESTING.md).
+- Automated tests simulate a host and guests. Live sessions with multiple players, different maps and long-running saves still need field testing. See [the checklist](TESTING.md).
 
 ## Build and verify
 

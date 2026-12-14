@@ -2,7 +2,7 @@
 
 **Farming Simulator 25 · PC** · By Lemmiwinkzzzz
 
-[Download the mod](./FS25_DynamicTerrainDegradation.zip?raw=true) · [Player guide](GUIDE.md)
+[Download the mod](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest/download/FS25_DynamicTerrainDegradation.zip) · [Releases](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases) · [Player guide](GUIDE.md)
 
 Take the same shortcut from the barn to the pasture every day and you’ll start to see two worn tracks in the grass. Keep driving that route and the grass gives way to dirt. Leave it alone and the vegetation gradually grows back.
 

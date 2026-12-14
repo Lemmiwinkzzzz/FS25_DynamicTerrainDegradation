@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <modDesc descVersion="114">
+    <!-- Silo reads the following GitHub URL for update checks.
+         https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation -->
     <author>Lemmiwinkzzzz</author>
     <version>0.1.3.1</version>
     <title><en>Dynamic Terrain Degradation</en></title>
@@ -8,7 +10,7 @@
 
 The host sets Wear Passes and Trail Recovery Time in Game Settings. Worn paths automatically enhance tire marks when tire tracks are enabled in graphics settings. On foot, press Ctrl + Shift + M to protect an area. Save the game to keep edits.
 
-Supports single-player and player-hosted multiplayer. Back up your save before testing.]]></en>
+Supports single-player and player-hosted multiplayer. Back up your save before first use.]]></en>
     </description>
     <iconFilename>icon.dds</iconFilename>
     <multiplayer supported="true"/>
