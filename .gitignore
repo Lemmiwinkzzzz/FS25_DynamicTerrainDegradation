@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+*.zip
+!/FS25_DynamicTerrainDegradation.zip
+/log.txt

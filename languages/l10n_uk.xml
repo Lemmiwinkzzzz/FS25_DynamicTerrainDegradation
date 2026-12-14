@@ -1,0 +1,62 @@
+<?xml version='1.0' encoding='utf-8'?>
+<l10n>
+  <texts>
+    <text name="dtd_passes" text="Проїзди до зносу" />
+    <text name="dtd_passesHelp" text="Кількість проїздів до пошкодження трави, декоративної рослинності й чутливих культур." />
+    <text name="dtd_recovery" text="Час відновлення колії" />
+    <text name="dtd_recoveryHelp" text="Відлік після останнього проїзду. Посіви відновлюються за три місяці." />
+    <text name="dtd_off" text="Вимк." />
+    <text name="dtd_day" text="1 день" />
+    <text name="dtd_month" text="1 місяць" />
+    <text name="dtd_two" text="2 місяці" />
+    <text name="dtd_three" text="3 місяці" />
+    <text name="dtd_host" text=" (налаштування хоста)" />
+    <text name="dtd_intro" text="Виберіть або накресліть зону." />
+    <text name="dtd_cancelled" text="Чернетку скасовано." />
+    <text name="dtd_discard" text="Повторіть скасування для виходу без збереження." />
+    <text name="dtd_undone" text="Зміну скасовано." />
+    <text name="dtd_invalid" text="Від 3 точок, без перетинів." />
+    <text name="dtd_ready" text="Зона готова. Збережіть зміни." />
+    <text name="dtd_limit" text="Досягнуто межі у 64 зони." />
+    <text name="dtd_default" text="Зона " />
+    <text name="dtd_click" text="Клацніть на землі, щоб поставити точки." />
+    <text name="dtd_drag" text="Перетягніть точку або клацніть, щоб додати." />
+    <text name="dtd_confirm" text="Натисніть «Видалити» ще раз." />
+    <text name="dtd_removed" text="Зону видалено. Збережіть зміни." />
+    <text name="dtd_saved" text="Застосовано. Збережіть гру." />
+    <text name="dtd_max" text="До 128 точок на зону." />
+    <text name="dtd_areas" text="Захищені зони" />
+    <text name="dtd_drawing" text="Контур   /   " />
+    <text name="dtd_points" text=" точок" />
+    <text name="dtd_of" text=" з " />
+    <text name="dtd_empty" text="Немає захищених зон" />
+    <text name="dtd_finish" text="Замкнути контур" />
+    <text name="dtd_remove" text="Прибрати вибрану точку" />
+    <text name="dtd_undo" text="Скасувати дію" />
+    <text name="dtd_draft" text="Відкинути" />
+    <text name="dtd_add" text="Ліва кнопка додає точку." />
+    <text name="dtd_move" text="Перетягніть квадрат для переміщення." />
+    <text name="dtd_hint" text="Права кнопка скасовує. Enter завершує." />
+    <text name="dtd_new" text="Накреслити зону" />
+    <text name="dtd_prev" text="Назад" />
+    <text name="dtd_next" text="Далі" />
+    <text name="dtd_edit" text="Змінити точки" />
+    <text name="dtd_locate" text="До зони" />
+    <text name="dtd_rename" text="Перейменувати" />
+    <text name="dtd_delete" text="Видалити" />
+    <text name="dtd_home" text="До гравця" />
+    <text name="dtd_save" text="Зберегти" />
+    <text name="dtd_cancel" text="Скасувати" />
+    <text name="dtd_close" text="Зберегти й закрити" />
+    <text name="dtd_pan" text="Край екрана рухає, середня кнопка обертає." />
+    <text name="dtd_pending" text="Є зміни" />
+    <text name="dtd_controls" text="Керування хоста" />
+    <text name="dtd_name" text="Назва зони" />
+    <text name="dtd_enter" text="Enter для підтвердження      Esc для скасування" />
+    <text name="input_DFT_AREAS" text="Dynamic Terrain Degradation - Захищені зони" />
+    <text name="input_DFT_POINT" text="Dynamic Terrain Degradation - Поставити або перемістити точку" />
+    <text name="input_DFT_TURN" text="Dynamic Terrain Degradation - Повернути огляд" />
+    <text name="input_DFT_UNDO" text="Dynamic Terrain Degradation - Скасувати" />
+    <text name="input_DFT_DONE" text="Dynamic Terrain Degradation - Замкнути контур" />
+  </texts>
+</l10n>

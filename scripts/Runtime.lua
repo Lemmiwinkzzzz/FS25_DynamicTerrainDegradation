@@ -1,0 +1,191 @@
+local T=DTD
+
+local function driver(vehicle)
+    if not vehicle then return end
+    local v=vehicle.getRootVehicle and vehicle:getRootVehicle() or vehicle
+    if v.getIsAIActive and v:getIsAIActive() then return end
+    -- isEntered is local to one PC. isControlled also represents guests.
+    if (v.getIsControlled and v:getIsControlled()) or (v.spec_enterable and v.spec_enterable.isControlled)
+        or (v.getIsEntered and v:getIsEntered()) or v==g_currentMission.controlledVehicle then return v end
+end
+
+local function groundContact(physics)
+    if not physics then return false end
+    local c=physics.contact
+    if WheelContactType and c~=nil then
+        return c==WheelContactType.GROUND or c==WheelContactType.GROUND_HEIGHT
+    end
+    return physics.hasGroundContact==true
+end
+
+-- Forward all native tread calculations, changing only the renderer's sample.
+-- No physics attribute on a shared wheel is ever changed.
+local function render(vehicle,original,node,allowed,...)
+    local wheel=node and node.wheel
+    if allowed and T.active and node.linkNode and wheel
+        and groundContact(wheel.physics) and wheel.physics.getGroundAttributes then
+        local x,_,z=getWorldTranslation(node.linkNode)
+        local strength=T.marks[T.id(math.floor(x*2),math.floor(z*2))]
+        if strength then
+            local physics=wheel.physics
+            local sample=setmetatable({}, {__index=physics})
+            function sample:getGroundAttributes()
+                local red,green,blue,depth,material,dirt,blend=physics:getGroundAttributes()
+                return red,green,blue,math.max(depth or 0,.02+strength*.003),
+                    material,math.max(dirt or 0,.55+strength*.025),math.max(blend or 0,.4)
+            end
+            local view=setmetatable({physics=sample},{__index=wheel})
+            node=setmetatable({wheel=view},{__index=node,__newindex=node})
+        end
+    end
+    return original(vehicle,node,allowed,...)
+end
+
+local function track(vehicle)
+    if vehicle and vehicle.isClient and vehicle.updateTireTrackNode and not vehicle.dtdRenderer then
+        vehicle.dtdRenderer=Utils.overwrittenFunction(vehicle.updateTireTrackNode,render)
+        vehicle.updateTireTrackNode=vehicle.dtdRenderer
+    end
+end
+
+-- Rasterize the path of each actual tire, including dual and trailer wheels.
+-- Break the segment after teleporting, lifting a wheel or changing drivers.
+function T:trace(node,root,x,z,dx,dz,width,allow)
+    if not T.finite(x) or not T.finite(z) then return end
+    local old=self.routes[node]
+    local distance=old and math.sqrt((x-old.x)^2+(z-old.z)^2) or 0
+    local join=old and old.root==root and self.tick-old.time<500 and distance<6
+    if join and distance<.18 then return end
+    self.routes[node]={x=x,z=z,time=self.tick,root=root}
+    local steps=join and math.max(1,math.ceil(distance/.33)) or 1
+    local bands=math.max(1,math.ceil(math.min(width,4)/.5))
+    for a=1,steps do
+        local px=x+(join and (old.x-x)*(1-a/steps) or 0)
+        local pz=z+(join and (old.z-z)*(1-a/steps) or 0)
+        for b=1,bands do
+            local offset=width*((b-.5)/bands-.5)
+            self:pass(math.floor((px+dx*offset)*2),math.floor((pz+dz*offset)*2),root,allow)
+        end
+    end
+end
+
+function T:wheel(wd,allow)
+    if not self.active then return end
+    track(wd.vehicle)
+    if not self.host then return end
+    local wheel=wd.wheel
+    local v=wd.vehicle
+    if not wheel or not wheel.repr or not groundContact(wheel.physics) then return end
+    local root=driver(v)
+    if not root or math.abs(root.lastSpeedReal or v.lastSpeedReal or 0)<=.0002 then return end
+    local dx,_,dz=localDirectionToWorld(wheel.repr,1,0,0)
+    local d=math.sqrt(dx*dx+dz*dz)
+    if d<.01 then return end
+    for _,n in ipairs(wd.destructionNodes or {}) do
+        if n.node then
+            local x,_,z=getWorldTranslation(n.node)
+            self:trace(n,root,x,z,dx/d,dz/d,n.width or wheel.physics.width or .5,allow==true and not wd.isCareWheel)
+        end
+    end
+end
+
+local function nativeCrop(wd,original,x0,z0,x1,z1,x2,z2,...)
+    -- FS25 also runs wheel destruction near remote vehicles on clients.
+    if T.active and driver(wd.vehicle) then
+        local x,z=(x1+x2)*.5,(z1+z2)*.5
+        local i,j=math.floor(x*2),math.floor(z*2)
+        local _,kind=T:classify(i,j,nil,true)
+        if kind=="grass" or kind=="crop" then return end
+    end
+    return original(wd,x0,z0,x1,z1,x2,z2,...)
+end
+
+function T:loadMap()
+    self:reset()
+    self.layerTime,self.retryAt=0,nil
+    self.host=g_server~=nil
+    self.active,self.synced,self.starting=false,false,false
+    if g_modIsLoaded and g_modIsLoaded.FS25_DynamicFarmTrails then
+        print("[DTD] Disabled. Deselect the previous version before using Dynamic Terrain Degradation.")
+        return
+    end
+    if not WheelDestruction or not WheelDestruction.update or not WheelDestruction.destroyFruitArea
+        or not FSDensityMapUtil or not FSDensityMapUtil.getFieldDataAtWorldPosition
+        or not FSDensityMapUtil.getFruitTypeIndexAtWorldPos or not DensityMapModifier or not DensityMapFilter then
+        print("[DTD] Disabled. Required FS25 wheel or terrain API unavailable.")
+        return
+    end
+    self.starting=true
+    if not self.hooked then
+        self.hooked=true
+        WheelDestruction.update=Utils.appendedFunction(WheelDestruction.update,function(wd,dt,allow)
+            T:wheel(wd,allow)
+        end)
+        WheelDestruction.destroyFruitArea=Utils.overwrittenFunction(WheelDestruction.destroyFruitArea,nativeCrop)
+        FSBaseMission.saveSavegame=Utils.appendedFunction(FSBaseMission.saveSavegame,function() T:save() end)
+        self:hookMenu()
+        self:hookEditor()
+    end
+end
+
+local function calendar(e)
+    if not e then return nil,1 end
+    local length=e.daysPerPeriod or e.daysPerMonth or 1
+    local day=e.currentMonotonicDay or e.currentDay
+    if not day and e.currentDayInPeriod then
+        day=(((e.currentYear or 1)-1)*12+(e.currentPeriod or 1)-1)*length+e.currentDayInPeriod
+    end
+    return day and day+(e.dayTime or 0)/86400000,length
+end
+
+function T:update(dt)
+    if self.starting and g_currentMission and g_currentMission.terrainRootNode
+        and g_fruitTypeManager and g_currentMission.missionInfo then
+        if self.host and not self:historyPath() then
+            if self.waited<5000 and self.waited+dt>=5000 then
+                print("[DTD] Waiting for a valid savegame slot. Terrain edits paused.")
+            end
+            self.waited=self.waited+dt
+            return
+        end
+        self.layerTime=(self.layerTime or 0)+dt
+        if self.retryAt and self.layerTime<self.retryAt then return end
+        self.starting=false
+        if not self:mapLayers() then
+            -- Some maps register foliage after the first mission update.
+            self.retryAt=self.layerTime+500
+            if self.layerTime<10000 then self.starting=true; return end
+            print("[DTD] No supported foliage found. Terrain edits disabled.")
+            return
+        end
+        if not self:loadHistory() then
+            print("[DTD] Initialization stopped. Check terrain layers and save path.")
+            return
+        end
+        self.active=true
+        self.synced=self.host
+        self:refreshMenu()
+        print("[DTD] Dynamic Terrain Degradation "..self.version.." ready ("..(self.host and "host" or "client")..")")
+    end
+    if not self.active then return end
+    local flora=g_currentMission.foliageSystem
+    if flora and (self.world.system~=flora or self.world.decorCount~=#(flora.decoFoliages or {})
+        or self.world.paintCount~=#(flora.paintableFoliages or {})) then
+        self:mapLayers()
+    end
+    if self.host then
+        self:advance(dt,calendar(g_currentMission.environment))
+        self:maintenance()
+        self:prepareEditor()
+    end
+    self:network(dt)
+end
+
+function T:deleteMap()
+    self.active,self.starting=false,false
+    self:closeEditor()
+    self.menu=nil
+    self:reset()
+end
+
+addModEventListener(T)

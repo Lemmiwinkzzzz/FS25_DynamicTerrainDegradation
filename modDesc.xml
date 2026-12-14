@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<modDesc descVersion="114">
+    <author>Lemmiwinkzzzz</author>
+    <version>0.1.3.1</version>
+    <title><en>Dynamic Terrain Degradation</en></title>
+    <description>
+        <en><![CDATA[Repeated passes wear paths through wild grass and decorative ground cover. Traffic also wears planted grass and damages eligible standing crops, including on other farms. Vegetation recovers after traffic stops.
+
+The host sets Wear Passes and Trail Recovery Time in Game Settings. Worn paths automatically enhance tire marks when tire tracks are enabled in graphics settings. On foot, press Ctrl + Shift + M to protect an area. Save the game to keep edits.
+
+Supports single-player and player-hosted multiplayer. Back up your save before testing.]]></en>
+    </description>
+    <iconFilename>icon.dds</iconFilename>
+    <multiplayer supported="true"/>
+    <l10n filenamePrefix="languages/l10n"/>
+    <extraSourceFiles>
+        <sourceFile filename="scripts/Model.lua"/>
+        <sourceFile filename="scripts/Terrain.lua"/>
+        <sourceFile filename="scripts/Network.lua"/>
+        <sourceFile filename="scripts/Storage.lua"/>
+        <sourceFile filename="scripts/Menu.lua"/>
+        <sourceFile filename="scripts/Areas.lua"/>
+        <sourceFile filename="scripts/Runtime.lua"/>
+    </extraSourceFiles>
+    <actions>
+        <action name="DFT_AREAS" category="PLAYER"/>
+        <action name="DFT_POINT" category="PLAYER"/>
+        <action name="DFT_TURN" category="PLAYER"/>
+        <action name="DFT_UNDO" category="PLAYER"/>
+        <action name="DFT_DONE" category="PLAYER"/>
+    </actions>
+    <inputBinding>
+        <actionBinding action="DFT_AREAS"><binding device="KB_MOUSE_DEFAULT" input="KEY_lctrl KEY_lshift KEY_m"/></actionBinding>
+        <actionBinding action="DFT_POINT"><binding device="KB_MOUSE_DEFAULT" input="MOUSE_BUTTON_LEFT"/></actionBinding>
+        <actionBinding action="DFT_TURN"><binding device="KB_MOUSE_DEFAULT" input="MOUSE_BUTTON_MIDDLE"/></actionBinding>
+        <actionBinding action="DFT_UNDO"><binding device="KB_MOUSE_DEFAULT" input="MOUSE_BUTTON_RIGHT"/></actionBinding>
+        <actionBinding action="DFT_DONE"><binding device="KB_MOUSE_DEFAULT" input="KEY_return"/></actionBinding>
+    </inputBinding>
+</modDesc>

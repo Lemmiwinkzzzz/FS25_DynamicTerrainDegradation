@@ -1,0 +1,30 @@
+name: Attach Dynamic Terrain Degradation ZIP to a draft release
+on: workflow_dispatch
+permissions: {}
+jobs:
+  attach:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the tracked ZIP
+        run: python3 tools/build.py --check
+      - name: Attach this version to its existing unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          zip=FS25_DynamicTerrainDegradation.zip
+          tag="v$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("modDesc.xml").findtext("version"))')"
+          draft=$(gh release view "$tag" --json isDraft,targetCommitish,assets)
+          jq -e '.isDraft == true and (.assets | length == 0)' <<<"$draft" >/dev/null
+          target=$(jq -r .targetCommitish <<<"$draft")
+          # Require the draft target to contain this exact ZIP. Never replace assets.
+          remote=$(gh api "repos/$GITHUB_REPOSITORY/contents/$zip" -X GET -f "ref=$target" --jq .sha)
+          test "$remote" = "$(git hash-object "$zip")"
+          gh release upload "$tag" "$zip"

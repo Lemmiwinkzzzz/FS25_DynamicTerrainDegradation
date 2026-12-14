@@ -1,0 +1,62 @@
+<?xml version='1.0' encoding='utf-8'?>
+<l10n>
+  <texts>
+    <text name="dtd_passes" text="Wear Passes" />
+    <text name="dtd_passesHelp" text="Passes before grass, decorative ground cover and eligible standing crops show wear." />
+    <text name="dtd_recovery" text="Trail Recovery Time" />
+    <text name="dtd_recoveryHelp" text="Time for vegetation to grow back after traffic stops. Damaged crops always recover over three months." />
+    <text name="dtd_off" text="Off" />
+    <text name="dtd_day" text="1 day" />
+    <text name="dtd_month" text="1 month" />
+    <text name="dtd_two" text="2 months" />
+    <text name="dtd_three" text="3 months" />
+    <text name="dtd_host" text=" (host settings)" />
+    <text name="dtd_intro" text="Select a zone or start drawing." />
+    <text name="dtd_cancelled" text="Draft cancelled." />
+    <text name="dtd_discard" text="Cancel again to discard edits." />
+    <text name="dtd_undone" text="Previous change undone." />
+    <text name="dtd_invalid" text="Use 3+ points and no crossing edges." />
+    <text name="dtd_ready" text="Zone ready. Save to apply." />
+    <text name="dtd_limit" text="The 64-zone limit is reached." />
+    <text name="dtd_default" text="Area " />
+    <text name="dtd_click" text="Click on the ground to add points." />
+    <text name="dtd_drag" text="Drag a point or click to add one." />
+    <text name="dtd_confirm" text="Press Delete again to confirm." />
+    <text name="dtd_removed" text="Zone removed. Save to apply." />
+    <text name="dtd_saved" text="Applied. Save the game to persist." />
+    <text name="dtd_max" text="Maximum 128 points per zone." />
+    <text name="dtd_areas" text="Protected areas" />
+    <text name="dtd_drawing" text="Drawing   /   " />
+    <text name="dtd_points" text=" points" />
+    <text name="dtd_of" text=" of " />
+    <text name="dtd_empty" text="No protected areas" />
+    <text name="dtd_finish" text="Finish boundary" />
+    <text name="dtd_remove" text="Remove selected point" />
+    <text name="dtd_undo" text="Undo" />
+    <text name="dtd_draft" text="Cancel draft" />
+    <text name="dtd_add" text="Left click to add a point." />
+    <text name="dtd_move" text="Drag a square to move it." />
+    <text name="dtd_hint" text="Right click to undo. Enter to finish." />
+    <text name="dtd_new" text="Draw a new area" />
+    <text name="dtd_prev" text="Previous" />
+    <text name="dtd_next" text="Next" />
+    <text name="dtd_edit" text="Edit points" />
+    <text name="dtd_locate" text="Go to area" />
+    <text name="dtd_rename" text="Rename" />
+    <text name="dtd_delete" text="Delete" />
+    <text name="dtd_home" text="Go to player" />
+    <text name="dtd_save" text="Save" />
+    <text name="dtd_cancel" text="Cancel" />
+    <text name="dtd_close" text="Save and close" />
+    <text name="dtd_pan" text="Pan at the edge. Hold middle to rotate." />
+    <text name="dtd_pending" text="Pending edits" />
+    <text name="dtd_controls" text="Host controls" />
+    <text name="dtd_name" text="Area name" />
+    <text name="dtd_enter" text="Enter to confirm      Esc to cancel" />
+    <text name="input_DFT_AREAS" text="Dynamic Terrain Degradation - Protected areas" />
+    <text name="input_DFT_POINT" text="Dynamic Terrain Degradation - Place or move vertex" />
+    <text name="input_DFT_TURN" text="Dynamic Terrain Degradation - Rotate view" />
+    <text name="input_DFT_UNDO" text="Dynamic Terrain Degradation - Undo" />
+    <text name="input_DFT_DONE" text="Dynamic Terrain Degradation - Finish boundary" />
+  </texts>
+</l10n>
