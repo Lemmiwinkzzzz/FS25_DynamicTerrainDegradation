@@ -32,7 +32,7 @@ local function tuple(xml,key,n)
 end
 
 -- Read the old preferences only to validate files from earlier versions.
--- Version 4 stores wear history, the calendar and protected areas.
+-- Formats 4 and 5 share the same calendar and wear records.
 local legacyLimits={
     [1]={5,2,5,5,2},
     [2]={5,5,5,2},
@@ -40,7 +40,7 @@ local legacyLimits={
 }
 function T:readData(xml)
     local format=getXMLInt(xml,"trails#format")
-    if format~=4 then
+    if format~=4 and format~=5 then
         local limits=legacyLimits[format]
         if not limits then return false end
         local values=tuple(xml,"trails#options",#limits)
@@ -49,21 +49,6 @@ function T:readData(xml)
     end
     local clock=tuple(xml,"trails#age",2)
     if not clock then return false end
-    local zones={}
-    local nz=getXMLInt(xml,"trails#zones")
-    if not validInt(nz,0,64) then return false end
-    for i=1,nz do
-        local key="trails.zone("..(i-1)..")"
-        local zone={name=getXMLString(xml,key.."#name"),points={}}
-        local n=getXMLInt(xml,key.."#size")
-        if not zone.name or not validInt(n,3,128) then return false end
-        local coords=tuple(xml,key.."#points",2*n)
-        if not coords then return false end
-        for a=1,2*n,2 do zone.points[#zone.points+1]={x=coords[a],z=coords[a+1]} end
-        if not T.validPolygon(zone.points) then return false end
-        zones[i]=zone
-    end
-    self:setZones(zones)
     self.days,self.months=clock[1],clock[2]
     local size=getXMLInt(xml,"trails#size")
     if not validInt(size,0,10000000) then return false end
@@ -118,17 +103,8 @@ function T:save()
     if not file then return false end
     local xml=createXMLFile("DTDWrite",file,"trails")
     if not xml or xml==0 then return false end
-    setXMLInt(xml,"trails#format",4)
+    setXMLInt(xml,"trails#format",5)
     setXMLString(xml,"trails#age",table.concat({self.days,self.months}," "))
-    setXMLInt(xml,"trails#zones",#self.zones)
-    for i,z in ipairs(self.zones) do
-        local key="trails.zone("..(i-1)..")"
-        local v={}
-        for _,p in ipairs(z.points) do v[#v+1]=p.x; v[#v+1]=p.z end
-        setXMLString(xml,key.."#name",z.name)
-        setXMLInt(xml,key.."#size",#z.points)
-        setXMLString(xml,key.."#points",table.concat(v," "))
-    end
     setXMLInt(xml,"trails#size",#self.order)
     for i,c in ipairs(self.order) do
         local key="trails.cell("..(i-1)..")"

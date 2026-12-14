@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.0
+# Player-hosted tests for 0.2.0.1
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -13,14 +13,13 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 
 | Test | Procedure | Expected result |
 | --- | --- | --- |
-| Controls | Open game settings on both PCs. Press Ctrl + Shift + M on foot. | No mod settings appear. Only the host can open the area editor. |
-| Protection | Draw, name, edit and save a boundary. Drive across it with a guest and an AI worker. | No new mod changes occur inside the boundary. Check camera controls and vehicle entry after closing the editor. |
+| Controls | Check game settings and key bindings on both PCs. | The mod adds no settings or controls. |
 | Ground | Cross hard surfaces, bare tilled soil, a wooded verge and a field edge. | Only suitable soft surfaces develop dirt paths. |
 | Field protection | Cross mature wheat and planted grass with care tires. Repeat with ordinary tires and crop destruction disabled. | Neither test adds crop damage. |
 | Recovery | Stop at 4, 10, 15 and 20 passes on separate strips of wild grass. Advance time. | Each strip recovers after 1, 2, 3 and 4 in-game months respectively. Further traffic resets that strip's timer. |
 | Field recovery | Damage planted grass and wheat manually. Send AI over both. Replant part of the wheat with another crop. | Unchanged grass and wheat recover after one and three months respectively. AI passes do not delay recovery. The new crop remains intact. |
 | Guest and late join | Have a guest drive far from the host. Change farms and tractors. Reconnect after more driving. | Compare vegetation, dirt and tire marks on both PCs. |
-| Save and load | Save after three passes on wild grass. Restart and make one more pass. | The fourth pass clears the grass. Protected areas remain in place. |
-| Upgrade | Load backup saves from earlier versions with different settings. Save and reload. | Wear history and protected areas persist. The fixed wear and recovery values apply. |
+| Save and load | Save after three passes on wild grass. Restart and make one more pass. | The fourth pass clears the grass. |
+| Upgrade | Load backup saves from earlier versions with different settings. Save and reload. | Wear history persists. The same wear and recovery rules apply on all eligible ground. |
 
 Repeat on the intended map. For each failure, record the map, FS25 version, driver, vehicle, tires and first failed step. Keep both logs and a save from before the failure.

@@ -1,21 +1,9 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {directory = g_currentModDirectory, version = "0.2.0.0"}
+DTD = {version = "0.2.0.1"}
 local T = DTD
 -- Pass counts and paint strengths for half-metre cells.
 local WEAR_PASSES, LIGHT, MODERATE, ESTABLISHED = 4, 10, 15, 20
 local LIGHT_PAINT, MODERATE_PAINT, FULL_PAINT = 32, 72, 112
-
-function T.label(key)
-    if not g_i18n then return key end
-    return g_i18n:getText("dtd_"..key)
-end
-
-function T.copy(value)
-    if type(value) ~= "table" then return value end
-    local out = {}
-    for k,v in pairs(value) do out[k] = T.copy(v) end
-    return out
-end
 
 function T.id(i,j)
     return i * 262144 + j
@@ -30,70 +18,8 @@ function T.finite(n)
     return type(n) == "number" and math.abs(n) < 60000
 end
 
-local function side(a,b,p)
-    return (b.x-a.x)*(p.z-a.z) - (b.z-a.z)*(p.x-a.x)
-end
-
-local function overlap(a,b,c,d)
-    return math.min(a,b) <= math.max(c,d) and math.min(c,d) <= math.max(a,b)
-end
-
-function T.validPolygon(points)
-    local n,area = #points,0
-    if n < 3 or n > 128 then return false end
-    for _,p in ipairs(points) do
-        if not T.finite(p.x) or not T.finite(p.z) then return false end
-    end
-    for i,a in ipairs(points) do
-        local b = points[i%n+1]
-        area = area + a.x*b.z - a.z*b.x
-        for j=i+1,n do
-            local c,d = points[j],points[j%n+1]
-            if (a.x-c.x)^2 + (a.z-c.z)^2 < 0.0625 then return false end
-            if j ~= i+1 and not (i==1 and j==n)
-                    and overlap(a.x,b.x,c.x,d.x) and overlap(a.z,b.z,c.z,d.z)
-                    and side(a,b,c)*side(a,b,d) <= 0 and side(c,d,a)*side(c,d,b) <= 0 then
-                return false
-            end
-        end
-    end
-    return math.abs(area) >= 2
-end
-
-function T:setZones(zones)
-    self.zones = zones
-    for _,zone in ipairs(zones) do
-        local x1,z1,x2,z2 = math.huge,math.huge,-math.huge,-math.huge
-        for _,p in ipairs(zone.points) do
-            x1,z1 = math.min(x1,p.x),math.min(z1,p.z)
-            x2,z2 = math.max(x2,p.x),math.max(z2,p.z)
-        end
-        zone.bounds = {x1-.5,z1-.5,x2+.5,z2+.5}
-    end
-end
-
--- Protect edges as well as centres. The margin covers half the cell diagonal.
-function T:protected(x,z)
-    for _,zone in ipairs(self.zones) do
-        local box = zone.bounds
-        if x >= box[1] and z >= box[2] and x <= box[3] and z <= box[4] then
-            local inside = false
-            local a = zone.points[#zone.points]
-            for _,b in ipairs(zone.points) do
-                local dx,dz = b.x-a.x,b.z-a.z
-                local u = math.max(0,math.min(1,((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz)))
-                if (x-a.x-u*dx)^2 + (z-a.z-u*dz)^2 <= .16 then return true end
-                if (a.z>z) ~= (b.z>z) and x < a.x+(z-a.z)*dx/dz then inside = not inside end
-                a = b
-            end
-            if inside then return true end
-        end
-    end
-    return false
-end
-
 function T:reset()
-    self.cells,self.order,self.marks,self.zones = {},{},{},{}
+    self.cells,self.order,self.marks = {},{},{}
     self.routes=setmetatable({},{__mode="k"})
     self.cool=setmetatable({},{__mode="k"})
     self.expire={}
@@ -164,8 +90,6 @@ function T:pass(i,j,vehicle,allowCrop)
     local hits = self.cool[vehicle]
     if not hits then hits={}; self.cool[vehicle]=hits end
     if (hits[k] or 0)>self.tick then return end
-    local x,z = i*.5+.25,j*.5+.25
-    if self:protected(x,z) then return end
     local c = self.cells[k]
     local ground,kind,fruit,damaged = self:classify(i,j,c,allowCrop)
     if not kind then return end
@@ -211,9 +135,7 @@ end
 
 function T:recover(c)
     if self.months-c.months+1e-6 < recoveryMonths(c) then return end
-    if not self:protected(c.i*.5+.25,c.j*.5+.25) then
-        self:restore(c)
-    end
+    self:restore(c)
     self:retire(c)
 end
 

@@ -144,7 +144,6 @@ function T:loadMap()
         end)
         WheelDestruction.destroyFruitArea=Utils.overwrittenFunction(WheelDestruction.destroyFruitArea,nativeCrop)
         FSBaseMission.saveSavegame=Utils.appendedFunction(FSBaseMission.saveSavegame,function() T:save() end)
-        self:hookEditor()
     end
 end
 
@@ -195,14 +194,12 @@ function T:update(dt)
     if self.host then
         self:advance(dt,calendar(g_currentMission.environment))
         self:maintenance()
-        self:prepareEditor()
     end
     self:network(dt)
 end
 
 function T:deleteMap()
     self.active,self.starting=false,false
-    self:closeEditor()
     self:reset()
 end
 

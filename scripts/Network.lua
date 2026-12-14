@@ -132,7 +132,7 @@ function T:network(dt)
                 local c=self.cells[k]
                 -- Resolve the key immediately before sending. Recovery may
                 -- have removed the cell while this snapshot was in flight.
-                if not c or self:protected(c.i*.5+.25,c.j*.5+.25) then
+                if not c then
                     peer.part,peer.index=0,peer.index+1
                 elseif peer.part==0 then
                     if self.marks[k] then

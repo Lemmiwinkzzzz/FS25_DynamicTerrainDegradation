@@ -3,38 +3,22 @@
     <!-- Silo reads the following GitHub URL for update checks.
          https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation -->
     <author>Lemmiwinkzzzz</author>
-    <version>0.2.0.0</version>
+    <version>0.2.0.1</version>
     <title><en>Dynamic Terrain Degradation</en></title>
     <description>
         <en><![CDATA[Repeated traffic wears down wild grass and ground cover. Dirt paths form on busy routes. Vegetation can grow back when traffic stops.
 
-Players and AI workers can make paths. AI wheels do not damage field crops or planted grass. Wear and recovery are automatic. The host can press Ctrl + Shift + M on foot to protect an area. Save the game to keep edits.
+Players and AI workers can make paths. AI wheels do not damage field crops or planted grass. Wear and recovery are automatic.
 
 Supports single-player and player-hosted multiplayer. Back up your save before first use.]]></en>
     </description>
     <iconFilename>icon.dds</iconFilename>
     <multiplayer supported="true"/>
-    <l10n filenamePrefix="languages/l10n"/>
     <extraSourceFiles>
         <sourceFile filename="scripts/Model.lua"/>
         <sourceFile filename="scripts/Terrain.lua"/>
         <sourceFile filename="scripts/Network.lua"/>
         <sourceFile filename="scripts/Storage.lua"/>
-        <sourceFile filename="scripts/Areas.lua"/>
         <sourceFile filename="scripts/Runtime.lua"/>
     </extraSourceFiles>
-    <actions>
-        <action name="DFT_AREAS" category="PLAYER"/>
-        <action name="DFT_POINT" category="PLAYER"/>
-        <action name="DFT_TURN" category="PLAYER"/>
-        <action name="DFT_UNDO" category="PLAYER"/>
-        <action name="DFT_DONE" category="PLAYER"/>
-    </actions>
-    <inputBinding>
-        <actionBinding action="DFT_AREAS"><binding device="KB_MOUSE_DEFAULT" input="KEY_lctrl KEY_lshift KEY_m"/></actionBinding>
-        <actionBinding action="DFT_POINT"><binding device="KB_MOUSE_DEFAULT" input="MOUSE_BUTTON_LEFT"/></actionBinding>
-        <actionBinding action="DFT_TURN"><binding device="KB_MOUSE_DEFAULT" input="MOUSE_BUTTON_MIDDLE"/></actionBinding>
-        <actionBinding action="DFT_UNDO"><binding device="KB_MOUSE_DEFAULT" input="MOUSE_BUTTON_RIGHT"/></actionBinding>
-        <actionBinding action="DFT_DONE"><binding device="KB_MOUSE_DEFAULT" input="KEY_return"/></actionBinding>
-    </inputBinding>
 </modDesc>

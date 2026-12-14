@@ -22,21 +22,10 @@ def main():
     desc=ET.parse(base/"modDesc.xml")
     require(desc.find("multiplayer").get("supported")=="true","Multiplayer flag")
     require(desc.find("dependencies") is None,"Unexpected dependency")
-    bindings={a.get("action") for a in desc.findall("inputBinding/actionBinding")}
-    require(bindings=={a.get("name") for a in desc.findall("actions/action")},"Bindings")
-    languages=[]
-    keys=None
-    for lang in ("en","de","fr","ru","uk"):
-        filename=desc.find("l10n").get("filenamePrefix")+"_"+lang+".xml"
-        languages.append(filename)
-        labels={t.get("name") for t in ET.parse(base/filename).findall("texts/text") if t.get("text")}
-        require({"input_"+x for x in bindings}<=labels,"Bindings in "+lang)
-        require(keys is None or keys==labels,"Missing labels in "+lang)
-        keys=labels
-    ET.parse(base/"gui/Areas.xml")
+    require(all(desc.find(key) is None for key in ("actions","inputBinding","l10n")),"Unexpected controls or labels")
     scripts=[s.get("filename") for s in desc.findall("extraSourceFiles/sourceFile")]
     require(set(scripts)=={p.relative_to(base).as_posix() for p in (base/"scripts").glob("*.lua")},"Source list")
-    names=["modDesc.xml",desc.findtext("iconFilename"),"gui/Areas.xml","gui/pixel.dds",*languages,*scripts]
+    names=["modDesc.xml",desc.findtext("iconFilename"),*scripts]
     files={n:(base/n).read_bytes() for n in names}
     icon=files["icon.dds"]
     require(icon[:4]==b"DDS " and struct.unpack_from("<II",icon,12)==(512,512),"Icon")

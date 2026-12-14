@@ -6,9 +6,9 @@
 
 Take the same shortcut from the barn to the pasture every day and you’ll start to see two worn tracks in the grass. Keep driving that route and the grass gives way to dirt. Leave it alone and the vegetation gradually grows back.
 
-In version 0.2.0.0, players and AI workers both make paths through wild grass. AI wheels leave field crops and planted grass intact. When you drive, repeated passes can damage crops if FS25 allows crop destruction.
+Players and AI workers both make paths through wild grass. AI wheels leave field crops and planted grass intact. When you drive, repeated passes can damage crops if FS25 allows crop destruction.
 
-Wear and recovery are automatic. The host can protect an area with **Ctrl + Shift + M** while on foot.
+Wear and recovery are automatic.
 
 ## Single-player and multiplayer
 

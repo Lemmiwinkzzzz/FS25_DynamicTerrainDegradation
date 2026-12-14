@@ -6,8 +6,14 @@ local function check(ok,what)
     count=count+1
     print("PASS",what)
 end
+local function clone(value)
+    if type(value)~="table" then return value end
+    local out={}
+    for k,v in pairs(value) do out[k]=clone(v) end
+    return out
+end
 local function machine(host,storage)
-    local env=setmetatable({g_currentModDirectory="./"}, {__index=_G})
+    local env=setmetatable({}, {__index=_G})
     local map={}
     local function land(i,j)
         local key=i.."/"..j
@@ -101,7 +107,6 @@ local function machine(host,storage)
     env.getXMLInt=env.getXMLString
     env.delete=function() end
     env.saveXMLFile=function(xml) storage[xml.path]=xml; return true end
-    env.ScreenElement={new=function(_,mt) return setmetatable({},mt) end}
     env.print=function() end
     if host then env.g_server={broadcastEvent=function() end} end
     local file=assert(io.open("modDesc.xml"))
@@ -232,26 +237,14 @@ local deco=host.plant(12,9,5,7)
 deco[5][3]=0
 repeatPass(4,12,9)
 check(deco[5][1]==0 and #T.cells[T.id(12,9)].patches==3,"decorative plants captured without bare gaps")
-local points={{x=4,z=0},{x=6,z=0},{x=6,z=2},{x=4,z=2}}
-check(T.validPolygon(points) and not T.validPolygon({points[1],points[3],points[2],points[4]}),"polygon crossing rejected")
-local editor=host.env.DTDAreas.new()
-editor.list,editor.index,editor.undoList={},1,{}
-editor:command("new")
-editor.draft.points=points
-editor:command("done"); editor:command("save")
-local protected=host.plant(9,2,2,4)
-repeatPass(5,9,2)
-check(protected[2][1]==4 and protected.paint==0 and T:protected(3.98,.5),"protected polygon and boundary margin")
-editor:command("delete");editor:command("delete");editor:command("undo")
-check(#editor.list==1,"editor delete and undo")
 host.env.FSBaseMission.saveSavegame()
 do
     local current="savegame1/modSettings/DynamicTerrainDegradation.xml"
     local previous="savegame1/modSettings/DynamicFarmTrails.xml"
-    local legacy={[previous]=T.copy(storage[current])}
+    local legacy={[previous]=clone(storage[current])}
     local upgraded=machine(true,legacy).t
-    check(upgraded.active and upgraded.cells[0].paint==112 and upgraded:protected(4,1),
-        "previous mod file imports wear and zones")
+    check(upgraded.active and upgraded.cells[0].paint==112,
+        "previous mod file imports wear")
     upgraded.days=9
     check(upgraded:save() and legacy[current] and legacy[previous]["trails#age"]==storage[current]["trails#age"],
         "upgrading preserves the previous file")
@@ -261,7 +254,7 @@ do
 end
 local recovered=machine(true,storage)
 local R=recovered.t
-check(R.active and R.settings==nil and #R.order==#T.order and R:protected(4,1)
+check(R.active and R.settings==nil and #R.order==#T.order
     and R.cells[0].paint==112 and R.marks[0]==15,"persistence round trip")
 local replanted=recovered.plant(4,0,4,4);replanted.ground=2
 local altered=recovered.land(-2,-3);altered.ground=9
@@ -277,27 +270,38 @@ check(a.paint==112 and b.paint==112,"established path stays until four months")
 T.months=4
 T:maintenance(); T:network(100)
 check(a[2][1]==5 and b[2][1]==5 and b.paint==0 and not G.marks[0],"four-month recovery replicated")
-for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,"5 2"}}) do
-    local previous=T.copy(storage)
+for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,"5 2"},{4}}) do
+    local previous=clone(storage)
     local file="savegame1/modSettings/DynamicTerrainDegradation.xml"
     previous[file]["trails#format"]=old[1]
     previous[file]["trails#options"]=old[2]
+    previous[file]["trails#zones"]=1
+    previous[file]["trails.zone(0)#name"]="Old boundary"
+    previous[file]["trails.zone(0)#size"]=4
+    previous[file]["trails.zone(0)#points"]="-1 -1 22 -1 22 22 -1 22"
     local mod=machine(true,previous)
     local t=mod.t
-    check(t.active and t.settings==nil and t:protected(4,1) and t.cells[0].paint==112,
-        "format "..old[1].." keeps zones and history but retires preferences")
+    check(t.active and t.settings==nil and t.cells[0].paint==112 and t.marks[0]==15,
+        "format "..old[1].." keeps dirt and tire marks")
     local area=mod.plant(40,40,3,6);area.ground=1
     for i=1,3 do t:pass(40,40,{},true) end
     check(area[3][1]==6 and t.cells[t.id(40,40)].n==3,"four passes required after upgrade")
-    check(t:save() and previous[file]["trails#format"]==4 and previous[file]["trails#options"]==nil,
-        "no preferences written in format 4")
+    local verge=mod.plant(9,2,2,5)
+    for i=1,4 do t:pass(9,2,{},false) end
+    check(verge[2][1]==0,"old boundaries allow wear from traffic with crop damage disabled")
+    check(t:save() and previous[file]["trails#format"]==5 and previous[file]["trails#options"]==nil
+        and previous[file]["trails#zones"]==nil and previous[file]["trails.zone(0)#name"]==nil,
+        "format 5 omits retired data")
     local again=machine(true,previous)
     local target=again.plant(40,40,3,6);target.ground=1
     again.t:pass(40,40,{},true)
     check(again.t.active and target[3][1]==1 and again.t.cells[again.t.id(40,40)].n==4,
         "saved field count survives upgrade and reaches the fourth pass")
+    again.t.months=1
+    again.t:maintenance()
+    check(again.land(9,2)[2][1]==5,"recovery works within an old boundary after reload")
 end
-local invalid=T.copy(storage)
+local invalid=clone(storage)
 for _,xml in pairs(invalid) do xml["trails#format"]=2; xml["trails#options"]="3 6 4 2" end
 check(not machine(true,invalid).t.active,"reject invalid values even in retired settings")
 for _,xml in pairs(storage) do xml["trails#format"]=999 end
@@ -412,8 +416,6 @@ do
     travel(host,trailer,20,false)
     check(shrubs[5][1]==0 and clientShrubs[5][1]==0 and shrubs.paint==112 and clientShrubs.paint==112,
         "AI trailer wheels wear decorative foliage and form established paths")
-    travel(host,worker(host,9,2,false),20,false)
-    check(protected[2][1]==4 and not T.cells[T.id(9,2)],"protected area also blocks AI")
     root.ai=false
     travel(host,wd,1,true)
     check(T.cells[id].n==10,"parked or unattended equipment cannot make passes after AI stops")
@@ -554,20 +556,4 @@ check(next(tracker.cool[tractor.vehicle])==nil and next(tracker.expire)==nil,"st
 tracker.months=4
 for _=1,250 do tracker:maintenance() end
 check(#tracker.order==0 and next(tracker.cells)==nil,"incremental recovery drains 1,000 cells")
-local cycle=machine(true,{})
-local s=cycle.t
-local field=cycle.plant(0,0,1,5)
-for i=1,4 do s:pass(0,0,{},true) end
-s:setZones({{name="Keep",points={{x=-2,z=-2},{x=2,z=-2},{x=2,z=2},{x=-2,z=2}}}})
-s.months=4; s:maintenance()
-check(field[1][1]==0,"newly protected ground blocks pending recovery")
-local z64={}
-for i=1,64 do
-    local p={}
-    for j=1,128 do p[j]={x=i*30+10*math.cos(j*math.pi/64),z=10*math.sin(j*math.pi/64)} end
-    assert(s.validPolygon(p))
-    z64[i]={name="Zone "..i,points=p}
-end
-s:setZones(z64)
-check(s:protected(1920,0) and not s:protected(1905,0),"64 polygons with 128 vertices each")
 print(count.." checks passed, "..frames.." serialized event frames")
