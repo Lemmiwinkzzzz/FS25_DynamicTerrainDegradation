@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.7
+# Player-hosted tests for 0.2.0.8
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -32,12 +32,13 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 4. On a copy of the recovered save, remove only the plants. Compare the ground with the reference image. Check for a residual dirt stripe, lost natural dirt and damage to texture boundaries.
 5. Repeat with a newly painted path. Replace part of it with gravel and cultivate another part. Check that recovery leaves those edits intact. Confirm that the log contains no texture verification warnings.
 
-## Tire mark appearance
+## Tire mark color
 
-1. Enable tire tracks on both PCs. Use one tractor, the same tires, a fixed camera and steady lighting. Compare fresh marks after 3, 4, 10, 15 and 20 passes on soft ground. Repeat on light and dark soil.
-2. Check that the first three passes keep the game appearance. From pass four, look for progressive changes in new impressions. Check that the tire pattern stays visible at maximum wear. Existing marks should keep their color.
-3. Drive from a field onto the path. Check that the wheel retains the color of carried soil and that stronger native opacity and depth remain visible. Compare the host and guest views of the same wheel. Repeat with an AI driver.
-4. Load a backup made with v0.2.0.6. Check a partly worn path after the guest joins. Verify that traffic continues from the saved stage. Repeat after the host restarts the session.
+1. Use separate copies of one save to compare v0.2.0.6 and v0.2.0.8. Use the same tractor, lighting, camera and path. Enable tire marks on both PCs.
+2. Use a fresh strip of grass. Compare the first three passes. The marks should retain their usual color. From pass four, compare new impressions against the surface between the wheels.
+3. Repeat on a path with light and dark soil. Inspect the tread pattern in sunlight and shade at passes 10 and 20. Check whether the orange tint decreases and the tread remains visible.
+4. Drive across an established path and back onto untouched ground. Check that the color change stays on the worn path. Compare host and guest views. Repeat with AI traffic.
+5. Load a save with an existing path. Check new marks separately from older marks. Confirm that the original ground texture and tire mark removal still occur together during recovery.
 
 ## Tire mark removal
 

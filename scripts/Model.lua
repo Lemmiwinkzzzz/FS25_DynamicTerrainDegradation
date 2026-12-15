@@ -1,32 +1,14 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.7"}
+DTD = {version = "0.2.0.8"}
 local T = DTD
--- Paint and visual tread targets for each wear stage.
+-- Pass counts and paint strengths for half-metre cells.
 local stages = {
-    {passes=4,  paint=0,   opacity=.50, darken=.03, depth=.020},
-    {passes=10, paint=32,  opacity=.60, darken=.06, depth=.032},
-    {passes=15, paint=72,  opacity=.70, darken=.09, depth=.044},
-    {passes=20, paint=112, opacity=.80, darken=.12, depth=.056}
+    {passes=4, paint=0},
+    {passes=10,paint=32},
+    {passes=15,paint=72},
+    {passes=20,paint=112}
 }
 local WEAR_PASSES, ESTABLISHED = stages[1].passes, stages[#stages].passes
-
--- Both peers build the same table once. The renderer only needs a lookup.
-T.treads={}
-for index=2,#stages do
-    local a,b=stages[index-1],stages[index]
-    for n=a.passes,b.passes do
-        local t=(n-a.passes)/(b.passes-a.passes)
-        T.treads[n]={
-            opacity=a.opacity+(b.opacity-a.opacity)*t,
-            rgb=1-(a.darken+(b.darken-a.darken)*t),
-            depth=a.depth+(b.depth-a.depth)*t
-        }
-    end
-end
-
-function T.treadPasses(n)
-    return n>=WEAR_PASSES and math.min(n,ESTABLISHED) or 0
-end
 
 function T.id(i,j)
     return i * 262144 + j
@@ -81,12 +63,11 @@ function T:insert(c)
     self.order[c.slot],self.cells[k]=c,c
 end
 
-function T:mark(c,passes)
-    local count=T.treadPasses(passes)
+function T:mark(c,strength)
     local k = T.id(c.i,c.j)
-    if (self.marks[k] or 0) == count then return end
-    self.marks[k] = count>0 and count or nil
-    self:emit({kind=1,i=c.i,j=c.j,value=count})
+    if (self.marks[k] or 0) == strength then return end
+    self.marks[k] = strength>0 and strength or nil
+    self:emit({kind=1,i=c.i,j=c.j,value=strength})
 end
 
 function T:retire(c)
@@ -121,6 +102,11 @@ local function paintStrength(passes)
         if passes>=stages[i].passes then return stages[i].paint end
     end
     return 0
+end
+
+local function treadStrength(passes)
+    local progress=(passes-WEAR_PASSES)/(ESTABLISHED-WEAR_PASSES)
+    return math.min(15,1+math.floor(14*progress))
 end
 
 function T:pass(i,j,vehicle,allowCrop)
@@ -174,7 +160,8 @@ function T:pass(i,j,vehicle,allowCrop)
     if c.n < WEAR_PASSES then return end
     self:damage(c)
     if kind=="crop" then return end
-    self:mark(c,c.n)
+    local strength=treadStrength(c.n)
+    if strength>(self.marks[k] or 0) then self:mark(c,strength) end
     if kind=="wild" then
         local level = paintStrength(c.n)
         if level>c.paint and not c.legacyPaint then
@@ -233,7 +220,7 @@ function T:recover(c)
             if target.paint==0 then
                 clearRecoveredTracks(self,c)
             else
-                self:mark(c,c.n)
+                self:mark(c,treadStrength(c.n))
             end
             return
         end

@@ -97,8 +97,7 @@ function DTDFrameEvent:run(connection)
             -- Live recovery only. Never replay an erase in a join snapshot.
             T:eraseTracks(v.i,v.j)
         elseif v.kind==1 then
-            -- A mark carries the capped pass count. Zero removes the effect.
-            T.marks[T.id(v.i,v.j)]=T.treads[v.value] and v.value or nil
+            T.marks[T.id(v.i,v.j)]=v.value>0 and v.value or nil
         elseif v.kind==2 then
             if T:ground(v.i,v.j)==v.ground then T:transition(v,v.patch,v.reverse) end
         elseif v.kind==3 then

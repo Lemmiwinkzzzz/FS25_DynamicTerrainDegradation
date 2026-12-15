@@ -93,9 +93,7 @@ function T:readData(xml)
             c.patches[j+1]={name=name,first=q[1],bits=q[2],part=q[3],count=q[4],before=q[5],after=q[6]}
         end
         self:insert(c)
-        -- Zero means the old marks have already cleared, even at four passes.
-        local passes=T.treadPasses(c.n)
-        if v[8]>0 and passes>0 then self.marks[T.id(c.i,c.j)]=passes end
+        if v[8]>0 then self.marks[T.id(c.i,c.j)]=v[8] end
     end
     return true
 end
@@ -117,13 +115,6 @@ function T:loadHistory()
         print("[DTD] Invalid trail history. Terrain edits and saves disabled for this session.")
     end
     return ok
-end
-
--- Keep the original 0..15 strength field for older builds. The exact pass
--- count already lives in field four of the same record.
-local function savedStrength(passes)
-    if not passes then return 0 end
-    return 1+math.floor(14*(passes-4)/16)
 end
 
 function T:save()
@@ -153,7 +144,7 @@ function T:save()
         end
         if c.fruit~="" then setXMLString(xml,key.."#plant",c.fruit) end
         setXMLString(xml,key.."#data",table.concat({c.i,c.j,c.ground,c.n,c.paint,c.days,c.months,
-            savedStrength(self.marks[T.id(c.i,c.j)]),#c.patches}," "))
+            self.marks[T.id(c.i,c.j)] or 0,#c.patches}," "))
         for j,p in ipairs(c.patches) do
             local base=key..".change("..(j-1)..")"
             setXMLString(xml,base.."#layer",p.name)
