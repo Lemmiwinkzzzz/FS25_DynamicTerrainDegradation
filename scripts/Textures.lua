@@ -323,6 +323,20 @@ local function pending(self,c,reason)
     return nil
 end
 
+-- Test the same four positions before counting a pass, changing plants or
+-- restoring paint. A failed read is not evidence of a landscaping edit.
+local function matchesHistory(w,c,current,encoded)
+    return encoded==c.lastPaint or same(current,unpackSamples(w,c.lastPaint))
+        or (c.unconfirmed~=nil and same(current,unpackSamples(w,c.unconfirmed),2))
+end
+
+function T:inspectTexture(c)
+    local current=read(self,c)
+    if not current then return nil end
+    local encoded=pack(current)
+    return not c.lastPaint or matchesHistory(self.world,c,current,encoded),encoded
+end
+
 -- true = verified, false = external edit, nil = retry without losing history.
 function T:paintCell(c,strength)
     if not self.host or self:ground(c.i,c.j)~=-1 then return false end
@@ -330,8 +344,8 @@ function T:paintCell(c,strength)
     if c.legacyPaint then return strength<=c.paint end
     if c.retryPaint and self.tick<c.retryPaint then return nil end
     local w=self.world
-    if strength>0 and not w.dirt and not c.original then return nil end
-    if not setTerrainLayerAtWorldPos or (strength>0 and not w.dirt) then return pending(self,c) end
+    if strength>0 and not w.dirt and c.paint==0 then return nil end
+    if strength>0 and not w.dirt then return pending(self,c) end
     for i=1,4 do
         local x,_,z=position(self,c,i)
         if self:surface(x,z)~=-1 then return false end
@@ -339,19 +353,17 @@ function T:paintCell(c,strength)
     local current,reason=read(self,c)
     if not current then return pending(self,c,reason) end
     local before=pack(current)
-    local original=current
     if not c.original then
         c.original,c.lastPaint=before,before
-    else
-        original=unpackSamples(w,c.original)
-    end
-    if not original then return pending(self,c,"Invalid saved texture") end
-    local target=blend(w,original,strength)
-    if before~=c.lastPaint and not same(current,unpackSamples(w,c.lastPaint))
-        and not same(current,unpackSamples(w,c.unconfirmed),2) then
-        -- The player or another mod changed this surface after our last write.
+    elseif not matchesHistory(w,c,current,before) then
         return false
     end
+    -- A first-pass snapshot protects vegetation even without a paint writer.
+    if strength==0 and c.original==c.lastPaint and not c.unconfirmed then return true end
+    if not setTerrainLayerAtWorldPos then return pending(self,c) end
+    local original=unpackSamples(w,c.original)
+    if not original then return pending(self,c,"Invalid saved texture") end
+    local target=blend(w,original,strength)
     local result=apply(self,c,target,current)
     if not result then
         c.unconfirmed=pack(target)
@@ -376,7 +388,7 @@ end
 
 -- Only send a late joiner a blend still present on the host's map.
 function T:currentTexture(c)
-    if not c.lastPaint or self:ground(c.i,c.j)~=-1 then return end
+    if not c.lastPaint or c.lastPaint==c.original or self:ground(c.i,c.j)~=-1 then return end
     if same(read(self,c),unpackSamples(self.world,c.lastPaint)) then return c.lastPaint end
 end
 

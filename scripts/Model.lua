@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.5"}
+DTD = {version = "0.2.0.6"}
 local T = DTD
 -- Pass counts and paint strengths for half-metre cells.
 local stages = {
@@ -30,7 +30,7 @@ function T:reset()
     self.expire={}
     self.tick,self.sweep,self.days,self.months = 0,1,0,0
     self.lastDay,self.lastSlice,self.readOnly = nil,0,false
-    self.waited=0
+    self.waited,self.editCursor=0,1
     self.net = {out={},head=1,peers=setmetatable({},{__mode="k"}),elapsed=0}
     self.world,self.paintWarning,self.trackWarning = nil,nil,nil
 end
@@ -78,6 +78,21 @@ function T:retire(c)
     self.cells[T.id(c.i,c.j)] = nil
 end
 
+-- Never restore vegetation, paint or tire marks over an external edit.
+function T:forgetEdit(c)
+    c.edited=true
+    -- A recovery message can still be queued after its cell was retired.
+    if self.cells[T.id(c.i,c.j)]==c then self:retire(c) end
+end
+
+function T:checkEdit(c)
+    if c.lastPaint and not c.edited and self:inspectTexture(c)==false then
+        self:forgetEdit(c)
+        return true
+    end
+    return false
+end
+
 function T:clockStamp(c)
     c.days,c.months = self.days,self.months
 end
@@ -99,8 +114,8 @@ function T:pass(i,j,vehicle,allowCrop)
     local k = T.id(i,j)
     local hits = self.cool[vehicle]
     if not hits then hits={}; self.cool[vehicle]=hits end
-    if (hits[k] or 0)>self.tick then return end
     local c = self.cells[k]
+    if c and (hits[k] or 0)>self.tick then return end
     -- A tire can reach this spot before the next maintenance sweep.
     if c and c.kind=="wild" and self.months-c.months+1e-6>=1 then
         self:recover(c)
@@ -109,12 +124,27 @@ function T:pass(i,j,vehicle,allowCrop)
     local ground,kind,fruit,damaged = self:classify(i,j,c,allowCrop)
     if not kind then return end
     if c and (c.ground~=ground or c.kind~=kind or c.fruit~=fruit) then
-        self:retire(c)
+        self:forgetEdit(c)
         c=nil
+    end
+    local baseline
+    if kind=="wild" and not (c and c.legacyPaint) then
+        local valid
+        valid,baseline=self:inspectTexture(c or {i=i,j=j})
+        if valid==false then
+            -- The current crossing is pass one on the newly painted surface.
+            self:forgetEdit(c)
+            c=nil
+        elseif valid==nil and c and c.original then
+            return
+        end
     end
     if not c then
         c={i=i,j=j,ground=ground,kind=kind,fruit=fruit,n=0,paint=0,patches={}}
         self:insert(c)
+    end
+    if baseline and not c.original then
+        c.original,c.lastPaint=baseline,baseline
     end
     local stop = self.tick+6000
     local stamp = math.ceil(stop/1000)
@@ -137,7 +167,7 @@ function T:pass(i,j,vehicle,allowCrop)
         if level>c.paint and not c.legacyPaint then
             local applied=self:paintCell(c,level)
             if applied then c.paint=level
-            elseif applied==false then self:retire(c) end
+            elseif applied==false then self:forgetEdit(c) end
         end
     end
 end
@@ -182,7 +212,7 @@ function T:recover(c)
             local applied=self:restore(c,target.paint)
             if applied==nil then return end
             if not applied then
-                self:retire(c)
+                self:forgetEdit(c)
                 return
             end
             c.paint,c.n=target.paint,target.passes
@@ -197,11 +227,27 @@ function T:recover(c)
     end
     -- A time skip can cross the bare stage. Also handle vegetation-only wear.
     local applied=self:restore(c)
-    if applied then clearRecoveredTracks(self,c) end
-    if applied~=nil then self:retire(c) end
+    if applied then
+        clearRecoveredTracks(self,c)
+        self:retire(c)
+    elseif applied==false then
+        self:forgetEdit(c)
+    end
 end
 
 function T:maintenance()
+    -- Also notice edits when no vehicle returns. Bound the extra texture
+    -- reads independently of the monthly recovery budget.
+    for _=1,math.min(4,#self.order) do
+        if self.editCursor>#self.order then self.editCursor=1 end
+        local c=self.order[self.editCursor]
+        if not c then break end
+        if c.lastPaint and self.tick>=(c.nextCheck or 0) then
+            c.nextCheck=self.tick+2000
+            self:checkEdit(c)
+        end
+        if self.order[self.editCursor]==c then self.editCursor=self.editCursor+1 end
+    end
     local n = #self.order
     local quota = math.min(n,512,math.max(8,math.ceil(n/100)))
     for _=1,quota do

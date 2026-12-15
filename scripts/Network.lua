@@ -108,6 +108,9 @@ end
 
 function T:emit(change)
     if self.host and next(self.net.peers) then
+        if change.kind==2 or change.kind==3 or (change.kind==1 and change.value>0) then
+            change.source=self.cells[T.id(change.i,change.j)]
+        end
         local q=self.net.out
         q[#q+1]=change
     end
@@ -139,7 +142,7 @@ function T:network(dt)
                 local c=self.cells[k]
                 -- Resolve the key immediately before sending. Recovery may
                 -- have removed the cell while this snapshot was in flight.
-                if not c then
+                if not c or (peer.part==0 and self:checkEdit(c)) then
                     peer.part,peer.index=0,peer.index+1
                 elseif peer.part==0 then
                     if self.marks[k] then
@@ -161,10 +164,12 @@ function T:network(dt)
             if #batch>0 then connection:sendEvent(frame(batch)) end
         end
     end
+    local checked={}
     for _=1,8 do
         if net.head>#net.out then break end
         local items={}
-        for i=net.head,math.min(net.head+LIMIT-1,#net.out) do
+        local last=math.min(net.head+LIMIT-1,#net.out)
+        for i=net.head,last do
             local change=net.out[i]
             if change.kind==0 then
                 -- Do not erase new traffic while draining an older recovery batch.
@@ -174,11 +179,22 @@ function T:network(dt)
                     change={kind=1,i=change.i,j=change.j,value=0}
                 end
             end
-            items[#items+1]=change
+            -- Discard queued changes from a path superseded by landscaping.
+            local source=change.source or change.recovered
+            if source and source.lastPaint and not checked[source] then
+                checked[source]=true
+                self:checkEdit(source)
+            end
+            if not source or not source.edited then
+                items[#items+1]=change
+            elseif change.kind==0 then
+                -- Drop the old enhancement without erasing new physical tracks.
+                items[#items+1]={kind=1,i=change.i,j=change.j,value=0}
+            end
             net.out[i]=false
         end
-        net.head=net.head+#items
-        g_server:broadcastEvent(frame(items),false)
+        net.head=last+1
+        if #items>0 then g_server:broadcastEvent(frame(items),false) end
     end
     if net.head>#net.out then net.out,net.head={},1 end
 end

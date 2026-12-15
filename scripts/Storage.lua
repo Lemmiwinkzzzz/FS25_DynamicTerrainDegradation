@@ -129,6 +129,8 @@ function T:save()
         setXMLString(xml,"trails.layer("..(index-1)..")#name",name)
     end
     setXMLString(xml,"trails#age",table.concat({self.days,self.months}," "))
+    -- A save may immediately follow a brush stroke, before the next sweep.
+    for i=#self.order,1,-1 do self:checkEdit(self.order[i]) end
     setXMLInt(xml,"trails#size",#self.order)
     for i,c in ipairs(self.order) do
         local key="trails.cell("..(i-1)..")"

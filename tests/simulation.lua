@@ -15,6 +15,7 @@ end
 local function machine(host,storage,terrain)
     local env=setmetatable({}, {__index=_G})
     local history=storage["savegame1/modSettings/DynamicTerrainDegradation.xml"]
+        or storage["savegame1/modSettings/DynamicFarmTrails.xml"]
     local map=clone(history and history.simulatedTerrain or {})
     local function land(i,j)
         local key=i.."/"..j
@@ -454,13 +455,12 @@ local soft,bare=host.land(33,0),host.land(34,0)
 bare.ground=7
 repeatPass(5,33,0)
 repeatPass(5,34,0)
-check(not T.cells[T.id(33,0)] and not T.cells[T.id(34,0)] and soft.paint==0 and bare.paint==0,
-    "generic empty ground and bare cultivated soil stay untouched")
-soft.terrain=host.env.FieldGroundType.GRASS
-repeatPass(20,33,0)
-check(soft.paint==112 and guest.land(33,0).paint==112,"soft ground tagged as grass can form trails without foliage")
+check(T.cells[T.id(33,0)].n==5 and not T.cells[T.id(34,0)] and soft.paint==0 and bare.paint==0,
+    "bare soft ground counts passes while bare cultivated soil stays untouched")
+repeatPass(15,33,0)
+check(soft.paint==112 and guest.land(33,0).paint==112,"untagged soft ground without foliage wears on both peers")
 local road=host.land(35,0)
-road.terrain,road.depth=soft.terrain,0
+road.terrain,road.depth=host.env.FieldGroundType.GRASS,0
 repeatPass(5,35,0)
 check(not T.cells[T.id(35,0)] and road.paint==0,"hard ground overrides a hidden grass tag")
 check(G.marks[T.id(33,0)]==15 and T.settings==nil,"treads are automatic without an extra setting")
@@ -717,7 +717,7 @@ do
     source.layers,copy.layers=mixed(),mixed()
     local key=T.id(70,0)
     repeatPass(9,70,0)
-    check(not T.cells[key].original,"no texture snapshot before dirt painting")
+    check(T.cells[key].original==T.cells[key].lastPaint and T.cells[key].original and matchesTexture(source,mixed()),"guard original surface before painting")
     repeatPass(1,70,0)
     local original=T.cells[key].original
     check(original and source.layers[1][1]==32 and source.layers[2][1]>32,
@@ -928,7 +928,7 @@ do
     local noBase=machine(true,{},terrain)
     local spot=noBase.plant(0,0,2,5)
     travel(noBase,worker(noBase,0,0,false),20,false)
-    check(noBase.env.writes==0 and spot[2][1]==0 and not noBase.t.cells[0].original,
+    check(noBase.env.writes==0 and spot[2][1]==0 and noBase.t.cells[0].original==noBase.t.cells[0].lastPaint,
         "unresolved map dirt allows vegetation wear without arbitrary paint")
     noBase.t.months=1; noBase.t:maintenance()
     check(spot[2][1]==5,"unsupported paint never blocks vegetation recovery")
@@ -1016,6 +1016,120 @@ for _,missing in ipairs({true,false}) do
     sim.t.months=4; sim.t:maintenance()
     check(sim.t.trackWarning and spot.paint==0 and spot[2][1]==5 and not sim.t.cells[0],
         "terrain recovers if the erase function is "..(missing and "missing" or "unavailable"))
+end
+
+-- A texture replacement takes priority at every stage, including before
+-- vegetation loss and after the last dirt stage. No plant is generated on
+-- cleared land. Only new traffic can modify the replacement surface.
+do
+    local replacement={{[3]=255},{[2]=160,[3]=95},{[2]=125,[3]=130},{[3]=255}}
+    for _,passes in ipairs({1,3,4,9,10,14,15,19,20,25}) do
+        local sim=machine(true,{})
+        local t=sim.t
+        local area=sim.plant(0,0,2,5)
+        local wd=worker(sim,0,0,false)
+        travel(sim,wd,passes,false)
+        area.layers,area.paint=clone(replacement),0
+        sim.plant(0,0,2,0)
+        local writes=sim.env.writes
+        travel(sim,wd,1,false)
+        check(t.cells[0].n==1 and t.cells[0].paint==0 and not t.marks[0] and #t.cells[0].patches==0
+            and sim.env.writes==writes,"first crossing after repaint resets "..passes.." old passes")
+        travel(sim,wd,8,false)
+        check(matchesTexture(area,replacement) and sim.env.writes==writes,"no old paint before ten new passes after "..passes)
+        travel(sim,wd,1,false)
+        check(area.paint==32 and t.cells[0].n==10,"new dirt on cleared player paint after "..passes)
+        t.months=2; t:maintenance()
+        check(matchesTexture(area,replacement) and area[2][1]==0 and not t.cells[0],
+            "recover to player paint without old vegetation after "..passes)
+    end
+    local saved={}
+    local sim=machine(true,saved)
+    local t=sim.t
+    local edited=sim.plant(-1,0,2,5)
+    local kept=sim.plant(0,0,2,5)
+    travel(sim,worker(sim,-1,0,false),4,false)
+    travel(sim,worker(sim,0,0,false),10,false)
+    edited.layers[4]={[3]=255}
+    check(t:save() and #t.order==1 and t.cells[0].n==10,"immediate save discards only the partly repainted cell")
+    local reload=machine(true,saved)
+    reload.t.months=2; reload.t:maintenance()
+    local after=reload.land(-1,0)
+    check(after.layers[4][3]==255 and not after[2] and not after.erases and reload.land(0,0)[2][1]==5,
+        "reloading preserves a brush edge and restores the neighboring path")
+
+    local idle=machine(true,{})
+    local spot=idle.plant(0,0,2,5)
+    travel(idle,worker(idle,0,0,false),9,false)
+    spot.layers=clone(replacement)
+    idle.t:maintenance()
+    check(not idle.t.cells[0] and not idle.t.marks[0] and spot[2][1]==0 and idle.env.writes==0,
+        "idle edit cancels vegetation recovery without a new pass")
+    idle.t.months=4; idle.t:maintenance()
+    check(spot[2][1]==0 and matchesTexture(spot,replacement),"old vegetation never returns over paint")
+
+    local early=machine(true,{})
+    local area=early.land(0,0)
+    local wd=worker(early,0,0,false)
+    travel(early,wd,9,false)
+    local reader=early.env.getTerrainLayerAtWorldPos
+    early.env.getTerrainLayerAtWorldPos=nil
+    travel(early,wd,1,false)
+    early.t:maintenance()
+    check(early.t.cells[0].n==9 and early.env.writes==0,"a failed read does not discard or advance a known baseline")
+    early.env.getTerrainLayerAtWorldPos=reader
+    travel(early,wd,1,false)
+    check(area.paint==32,"wear resumes after texture reads recover")
+end
+
+do
+    local sim,visitor=machine(true,{}),machine(false,{})
+    stream(sim.env); stream(visitor.env)
+    local function send(_,event)
+        local data={}
+        event:writeStream(data,client)
+        visitor.env.DTDFrameEvent.emptyNew():readStream(data,server)
+        assert(#data==0)
+    end
+    local t=sim.t
+    sim.env.g_server.broadcastEvent=send
+    local spot,copy=sim.plant(0,0,2,5),visitor.plant(0,0,2,5)
+    local wd=worker(sim,0,0,false)
+    t.net.peers[client]={}
+    travel(sim,wd,9,false)
+    assert(visitor.t.marks[0])
+    t:advance(6100); sim.drive(wd,16,false)
+    assert(spot.paint==32 and copy.paint==0)
+    local new={{[3]=255},{[3]=255},{[3]=255},{[3]=255}}
+    spot.layers,copy.layers=clone(new),clone(new)
+    spot.paint=0
+    t:network(100)
+    check(not visitor.t.marks[0] and matchesTexture(copy,new) and not t.cells[0],
+        "a queued paint update cannot overwrite newer landscaping")
+    travel(sim,wd,10,false)
+    check(copy.paint==32 and spot.paint==32,"players can wear the replacement surface again")
+    spot.layers,copy.layers=mixed(),mixed()
+    t:maintenance(); t:network(100)
+    check(not visitor.t.marks[0] and matchesTexture(copy,mixed()),"guest drops old tread state after idle repaint")
+    travel(sim,wd,20,false)
+    t.months=4; t:maintenance()
+    spot.layers,copy.layers=clone(new),clone(new)
+    spot.paint,copy.paint=0,0
+    t:network(100)
+    check(matchesTexture(copy,new) and not t.cells[0] and not visitor.t.marks[0],"delayed final recovery cannot repaint a retired location")
+    travel(sim,wd,4,false)
+    spot.layers=mixed()
+    local newcomer=machine(false,{})
+    local original=newcomer.plant(0,0,2,5)
+    stream(newcomer.env)
+    local peer={getIsServer=client.getIsServer,sendEvent=function(self,event)
+        local data={};event:writeStream(data,self)
+        newcomer.env.DTDFrameEvent.emptyNew():readStream(data,server)
+    end}
+    sim.env.DTDJoinEvent.emptyNew():run(peer)
+    t:network(100)
+    check(not newcomer.t.marks[0] and original[2][1]==5 and newcomer.env.writes==0,
+        "late join cannot replay retired marks or plants over landscaping")
 end
 
 local traffic=machine(true,{})

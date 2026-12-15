@@ -7,13 +7,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.5 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.6 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-Back up the save before upgrading. The host loads the existing pass counts, vegetation changes and dirt stages. The same wear rules apply across the map. The next save discards old settings and area exclusions. Version 0.2.0.5 uses the texture records introduced in 0.2.0.3. Restore the backup if you return to an older save format.
+Back up the save before upgrading. The host loads the existing pass counts, vegetation changes and dirt stages. The same wear rules apply across the map. The next save discards old settings and area exclusions. Version 0.2.0.6 uses the texture records introduced in 0.2.0.3. Restore the backup if you return to an older save format.
 
 Versions before 0.2.0.3 did not record the original texture. For paths from those versions, the mod lets vegetation recover and leaves the old texture in place. Use a backup from before the damage if you need the exact original surface.
 
@@ -21,17 +21,23 @@ If you used `FS25_DynamicFarmTrails.zip`, remove that ZIP before you start. The 
 
 ## Automatic wear and recovery
 
-One vehicle and its attachments count as one pass over a spot in six seconds. Other vehicles can add passes during that time. The following values apply to wild grass and decorative vegetation on suitable ground.
+One vehicle and its attachments count as one pass over a spot in six seconds. Other vehicles can add passes during that time. The same wear rules apply to soft ground outside fields, whether the map or the player supplied the surface. The ground can be bare, covered with plants or painted in Landscaping mode. Hard surfaces and fields retain their existing rules.
 
 | Passes | Effect | Time to full recovery |
 | --- | --- | --- |
 | 1–3 | No visible damage | The count expires after 1 in-game month |
-| 4–9 | Vegetation wears away | 1 in-game month |
+| 4–9 | Vegetation wears away where present | 1 in-game month |
 | 10–14 | Light dirt | 2 in-game months |
 | 15–19 | Moderate dirt | 3 in-game months |
 | 20 or more | Established dirt path | 4 in-game months |
 
-Before the first dirt application, the host records the mix of terrain layers at four points in each affected cell. Each stage uses that original mix, including any existing dirt. If the mod cannot read the ground texture, it skips dirt painting.
+On the first pass, the host records the terrain layers at four points in each half-metre square. Each stage uses that original mix, including any existing dirt. If the mod cannot read the ground texture, it skips dirt painting.
+
+### Landscaping
+
+When the host detects a new terrain texture, it discards the previous pass count, enhanced tread strength and recovery history in that square. The next pass starts at one. Later wear recovers to the new texture. Bare ground stays bare unless plants are added.
+
+The host compares layer weights during traffic, in small background checks and before saving. A brush stroke that leaves the same layer mix within rounding tolerance cannot be distinguished from an unchanged surface. Earlier builds did not record the texture before the first dirt application, so edits made before upgrading may be undetectable.
 
 ### How the mod selects soil
 
@@ -88,4 +94,4 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.5`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.6`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.

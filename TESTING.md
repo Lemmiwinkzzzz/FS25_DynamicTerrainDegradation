@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.5
+# Player-hosted tests for 0.2.0.6
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -15,6 +15,14 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 2. Cross from plain grass to a patch with exposed natural soil. Compare the two ends at equal pass counts. The base color should remain consistent. Check for abrupt changes and square patches with the plants hidden on a copy of the save.
 3. Repeat on a custom map with a combined dirt layer. Check the guest view before and after reconnecting. A road or gravel verge beside the path must not supply the wear texture.
 4. If no dirt appears after 10 passes, record the map name, route and all `[DTD]` log lines from the host. Check whether the mod selected a base and whether the game returned the requested weights.
+
+## Cleared ground and landscaping
+
+1. Remove the plants from a strip of soft ground outside a field. Paint an adjacent strip with the same soft material. Leave a third strip untouched. Drive the same tire line across all three. Check for light dirt at ten passes on both PCs.
+2. Stop traffic for two full months. Check that each strip returns to its previous surface. The cleared strip must remain free of plants.
+3. Make separate paths with 3, 9, 10 and 20 passes. Paint half of each path with a different soft texture. Save immediately and reload. Reconnect the guest. Check that the other halves still recover normally.
+4. Drive nine times over the repainted halves. Check that the old dirt and vegetation do not return. The tenth new pass should apply light dirt. After recovery, verify the replacement texture on both PCs.
+5. Repeat without saving. Repaint part of an established path with a hard surface and leave the game running for four months. Check that old plants and dirt do not return there. Compare frame rate and save time on a large farm with the previous build.
 
 ## Ground texture recovery
 

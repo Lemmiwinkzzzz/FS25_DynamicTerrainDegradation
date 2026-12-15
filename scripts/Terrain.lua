@@ -133,7 +133,7 @@ local function present(list,c)
 end
 
 function T:classify(i,j,old,allowCrop)
-    local g,terrain=self:ground(i,j)
+    local g=self:ground(i,j)
     -- Native tire tracks still render on fields. Reject protected traffic
     -- before any planted grass or crop counters, timers or patches change.
     if not g or (g~=-1 and not allowCrop) then return end
@@ -144,12 +144,9 @@ function T:classify(i,j,old,allowCrop)
     if g==-1 then
         if r and not r.grass then return end
         if not r and not (old and old.kind=="wild") and present(w.crops,c) then return end
-        -- Some maps tag soft ground as grass even where no plant pixels remain.
-        local grassGround=FieldGroundType and FieldGroundType.GRASS~=nil and terrain==FieldGroundType.GRASS
-        if (old and old.kind=="wild") or r or grassGround or present(w.grass,c) or present(w.deco,c) then
-            return g,"wild",""
-        end
-        return
+        -- The ground and field checks already established a soft surface.
+        -- Landscaping can leave this ground without a grass tag or foliage.
+        return g,"wild",""
     end
     if not r then
         r=present(w.grass,c)
