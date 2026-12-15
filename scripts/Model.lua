@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.2"}
+DTD = {version = "0.2.0.3"}
 local T = DTD
 -- Pass counts and paint strengths for half-metre cells.
 local stages = {
@@ -32,7 +32,7 @@ function T:reset()
     self.lastDay,self.lastSlice,self.readOnly = nil,0,false
     self.waited=0
     self.net = {out={},head=1,peers=setmetatable({},{__mode="k"}),elapsed=0}
-    self.world = nil
+    self.world,self.paintWarning = nil,nil
 end
 
 function T:advance(dt, day, length)
@@ -134,7 +134,11 @@ function T:pass(i,j,vehicle,allowCrop)
     if strength>(self.marks[k] or 0) then self:mark(c,strength) end
     if kind=="wild" then
         local level = paintStrength(c.n)
-        if level>c.paint and self:paintCell(c,level) then c.paint=level end
+        if level>c.paint and not c.legacyPaint then
+            local applied=self:paintCell(c,level)
+            if applied then c.paint=level
+            elseif applied==false then self:retire(c) end
+        end
     end
 end
 
@@ -147,6 +151,7 @@ local function dirtStage(paint)
 end
 
 function T:recover(c)
+    if c.retryPaint and self.tick<c.retryPaint then return end
     local elapsed=math.floor(self.months-c.months+1e-6)
     if elapsed<1 then return end
     if c.kind=="crop" and #c.patches>0 and elapsed<3 then return end
@@ -155,9 +160,9 @@ function T:recover(c)
         -- fractional months and the original patches until vegetation returns.
         local target=stages[dirtStage(c.paint)-elapsed]
         if target then
-            -- A missing dirt layer must not discard pending vegetation recovery.
-            if not self.world.dirt or not setTerrainLayerAtWorldPos then return end
-            if not self:restore(c,target.paint) then
+            local applied=self:restore(c,target.paint)
+            if applied==nil then return end
+            if not applied then
                 self:retire(c)
                 return
             end
@@ -167,8 +172,7 @@ function T:recover(c)
             return
         end
     end
-    self:restore(c)
-    self:retire(c)
+    if self:restore(c)~=nil then self:retire(c) end
 end
 
 function T:maintenance()

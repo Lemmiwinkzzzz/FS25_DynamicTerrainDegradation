@@ -55,18 +55,7 @@ function T:mapLayers()
             end
         end
     end
-    if getTerrainNumOfLayers and getTerrainLayerName then
-        local best=0
-        for id=0,getTerrainNumOfLayers(root)-1 do
-            local name=(getTerrainLayerName(root,id) or ""):lower()
-            local score=name=="dirt" and 4 or name:match("^dirt") and 3 or name:find("dirt") and 2
-                or (name:find("earth") or name:find("mud")) and 1 or 0
-            for _,reject in ipairs({"road","asphalt","gravel","stone","concrete","pave","rock","cobble","brick"}) do
-                if name:find(reject) then score=0 end
-            end
-            if score>best then best,w.dirt=score,id end
-        end
-    end
+    self:mapTextures(w)
     self.world=w
     print(string.format("[DTD] %d grass, %d crop and %d decorative layers. Dirt index %s",
         #w.grass,#w.crops,#w.deco,tostring(w.dirt)))
@@ -245,32 +234,22 @@ function T:damage(c)
     end
 end
 
-function T:paintCell(c,strength)
-    local w=self.world
-    if not w.dirt or not setTerrainLayerAtWorldPos or self:ground(c.i,c.j)~=-1 then return false end
-    for a=0,1 do
-        for b=0,1 do
-            local x,z=c.i*.5+.125+a*.25,c.j*.5+.125+b*.25
-            if self:surface(x,z)==-1 then
-                setTerrainLayerAtWorldPos(w.root,w.dirt,x,self:height(x,z),z,strength)
-            end
-        end
-    end
-    if self.host then self:emit({kind=3,i=c.i,j=c.j,value=strength}) end
-    return true
-end
-
 -- A paint value (including zero) leaves the vegetation worn for another month.
 function T:restore(c,paint)
-    if c.paint==0 and #c.patches==0 then return end
-    if self:ground(c.i,c.j)~=c.ground then return end
+    if not c.original and c.paint==0 and #c.patches==0 then return true end
+    if self:ground(c.i,c.j)~=c.ground then return false end
     local r,_,unknown=self:plant(c.i,c.j)
-    if unknown or (r and r.key~=c.fruit and not (c.kind=="wild" and r.grass)) then return end
+    if unknown or (r and r.key~=c.fruit and not (c.kind=="wild" and r.grass)) then return false end
     for _,layer in ipairs(self.world.crops) do
-        if layer.key~=c.fruit and occupied(layer,c) then return end
+        if layer.key~=c.fruit and occupied(layer,c) then return false end
     end
-    if c.kind=="crop" and present(self.world.grass,c) then return end
+    if c.kind=="crop" and present(self.world.grass,c) then return false end
     if paint~=nil then return self:paintCell(c,paint) end
+    -- Recheck the ground even after the bare stage, and on a direct time skip.
+    if c.original then
+        local verified=self:paintCell(c,0)
+        if not verified then return verified end
+    end
     for _,p in ipairs(c.patches) do self:transition(c,p,true) end
-    if c.paint>0 then self:paintCell(c,0) end
+    return true
 end

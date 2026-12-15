@@ -40,7 +40,14 @@ local legacyLimits={
 }
 function T:readData(xml)
     local format=getXMLInt(xml,"trails#format")
-    if format~=4 and format~=5 then
+    if format==6 then
+        -- A numeric layer ID is only safe with the original map layout.
+        local names=self.world.layerNames
+        if getXMLInt(xml,"trails#layers")~=#names then return false end
+        for index,name in ipairs(names) do
+            if getXMLString(xml,"trails.layer("..(index-1)..")#name")~=name then return false end
+        end
+    elseif format~=4 and format~=5 then
         local limits=legacyLimits[format]
         if not limits then return false end
         local values=tuple(xml,"trails#options",#limits)
@@ -63,6 +70,19 @@ function T:readData(xml)
             or (kind=="wild")~=(v[3]==-1) or self.cells[T.id(v[1],v[2])] then return false end
         local c={i=v[1],j=v[2],ground=v[3],n=v[4],paint=v[5],days=v[6],months=v[7],
             kind=kind,fruit=getXMLString(xml,key.."#plant") or "",patches={}}
+        if format==6 then
+            c.original=getXMLString(xml,key.."#original")
+            c.lastPaint=getXMLString(xml,key.."#lastPaint")
+            c.unconfirmed=getXMLString(xml,key.."#unconfirmed")
+            c.legacyPaint=getXMLInt(xml,key.."#legacyPaint")==1
+            if c.unconfirmed and not self:validTexture(c.unconfirmed) then return false end
+            if c.original or c.lastPaint or c.unconfirmed then
+                if kind~="wild" or c.legacyPaint or not self:validTexture(c.original)
+                    or not self:validTexture(c.lastPaint) then return false end
+            elseif c.paint>0 and not c.legacyPaint then return false end
+        elseif c.paint>0 then
+            c.legacyPaint=true
+        end
         for j=0,v[9]-1 do
             local base=key..".change("..j..")"
             local name=getXMLString(xml,base.."#layer")
@@ -103,12 +123,23 @@ function T:save()
     if not file then return false end
     local xml=createXMLFile("DTDWrite",file,"trails")
     if not xml or xml==0 then return false end
-    setXMLInt(xml,"trails#format",5)
+    setXMLInt(xml,"trails#format",6)
+    setXMLInt(xml,"trails#layers",#self.world.layerNames)
+    for index,name in ipairs(self.world.layerNames) do
+        setXMLString(xml,"trails.layer("..(index-1)..")#name",name)
+    end
     setXMLString(xml,"trails#age",table.concat({self.days,self.months}," "))
     setXMLInt(xml,"trails#size",#self.order)
     for i,c in ipairs(self.order) do
         local key="trails.cell("..(i-1)..")"
         setXMLString(xml,key.."#kind",c.kind)
+        if c.original then
+            setXMLString(xml,key.."#original",c.original)
+            setXMLString(xml,key.."#lastPaint",c.lastPaint)
+            if c.unconfirmed then setXMLString(xml,key.."#unconfirmed",c.unconfirmed) end
+        elseif c.legacyPaint then
+            setXMLInt(xml,key.."#legacyPaint",1)
+        end
         if c.fruit~="" then setXMLString(xml,key.."#plant",c.fruit) end
         setXMLString(xml,key.."#data",table.concat({c.i,c.j,c.ground,c.n,c.paint,c.days,c.months,
             self.marks[T.id(c.i,c.j)] or 0,#c.patches}," "))

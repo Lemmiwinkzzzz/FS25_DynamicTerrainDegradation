@@ -14,7 +14,8 @@ local function clone(value)
 end
 local function machine(host,storage)
     local env=setmetatable({}, {__index=_G})
-    local map={}
+    local history=storage["savegame1/modSettings/DynamicTerrainDegradation.xml"]
+    local map=clone(history and history.simulatedTerrain or {})
     local function land(i,j)
         local key=i.."/"..j
         if not map[key] then map[key]={ground=-1,depth=.2,paint=0} end
@@ -37,9 +38,43 @@ local function machine(host,storage)
         foliageSystem={decoFoliages={{layerName="shrubs",terrainDataPlaneId=5,startStateChannel=0,numStateChannels=4}}}}
     env.getTerrainHeightAtWorldPos=function() return 0 end
     env.getTerrainAttributesAtWorldPos=function(_,x,y,z) return 0,0,0,at(x,z).depth end
-    env.getTerrainNumOfLayers=function() return 2 end
-    env.getTerrainLayerName=function(_,id) return id==0 and "roadDirt" or "dirt" end
-    env.setTerrainLayerAtWorldPos=function(_,id,x,y,z,v) assert(id==1); at(x,z).paint=v end
+    -- Model four texture samples per cell. A zero-strength brush has no
+    -- effect. Painting any layer scales the other weights at that position.
+    local names={"roadDirt","dirt","forestGrass","leafLitter","gravel","grassBrush"}
+    env.getTerrainNumOfLayers=function() return #names end
+    env.getTerrainLayerName=function(_,id) return names[id+1] end
+    env.getTerrainLayerNumOfSubLayers=function(_,id) return id==5 and 2 or 1 end
+    local function pixel(x,z)
+        local c=at(x,z)
+        local part=1+2*(math.floor(x*4)%2)+math.floor(z*4)%2
+        if env.oneTexel then part=1 end
+        c.layers=c.layers or {}
+        c.layers[part]=c.layers[part] or {[2]=255}
+        return c.layers[part],c
+    end
+    env.getTerrainLayerAtWorldPos=function(_,id,x,y,z)
+        assert(id<5)
+        local weight=pixel(x,z)[id] or 0
+        return env.normalized and weight/255 or weight
+    end
+    env.writes=0
+    env.setTerrainLayerAtWorldPos=function(_,id,x,y,z,v)
+        env.writes=env.writes+1
+        if env.blockWrites then return end
+        local weights,c=pixel(x,z)
+        if env.independent then
+            weights[id]=v
+        else
+            local full=env.full or 255
+            if env.shortBrush then v=math.floor(math.min(128,v)*255/128+.5) end
+            assert(v>=0 and v<=full)
+            for key,old in pairs(weights) do
+                weights[key]=math.floor(old*(full-v)/full+.5)
+            end
+            weights[id]=(weights[id] or 0)+v
+        end
+        c.paint=weights[1] or 0
+    end
     env.FieldGroundType={GRASS=8}
     env.FSDensityMapUtil={
         getFieldDataAtWorldPosition=function(x,y,z)
@@ -106,7 +141,15 @@ local function machine(host,storage)
     env.getXMLString=function(xml,k) return xml[k] end
     env.getXMLInt=env.getXMLString
     env.delete=function() end
-    env.saveXMLFile=function(xml) storage[xml.path]=xml; return true end
+    env.saveXMLFile=function(xml)
+        -- The game saves terrain separately from the mod XML.
+        xml.simulatedTerrain={}
+        for k,c in pairs(map) do
+            if c.layers then xml.simulatedTerrain[k]={ground=c.ground,depth=c.depth,paint=c.paint,layers=clone(c.layers)} end
+        end
+        storage[xml.path]=xml
+        return true
+    end
     env.print=function() end
     if host then env.g_server={broadcastEvent=function() end} end
     local file=assert(io.open("modDesc.xml"))
@@ -210,6 +253,7 @@ end}
 host.env.DTDJoinEvent.emptyNew():run(peer); T:network(100)
 check(late.t.synced and late.t.marks[0]==15,"late join receives tread state")
 check(lateGrass[2][1]==0,"late join repairs missing grass edit")
+check(lateGrass.paint==112,"late join receives the current ground blend")
 local f=host.plant(4,0,3,6);f.ground=2
 local gf=guest.plant(4,0,3,6);gf.ground=2
 local function cropCall(m,wd)
@@ -285,7 +329,7 @@ check(a.paint==0 and b.paint==0 and a[2][1]==0 and b[2][1]==0,"bare ground lasts
 T.months=4
 T:maintenance(); T:network(100)
 check(a[2][1]==5 and b[2][1]==5 and b.paint==0 and not G.marks[0],"four-month recovery replicated")
-for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,"5 2"},{4}}) do
+for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,"5 2"},{4},{5}}) do
     local previous=clone(storage)
     local file="savegame1/modSettings/DynamicTerrainDegradation.xml"
     previous[file]["trails#format"]=old[1]
@@ -304,9 +348,9 @@ for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,
     local verge=mod.plant(9,2,2,5)
     for i=1,4 do t:pass(9,2,{},false) end
     check(verge[2][1]==0,"old boundaries allow wear from traffic with crop damage disabled")
-    check(t:save() and previous[file]["trails#format"]==5 and previous[file]["trails#options"]==nil
+    check(t:save() and previous[file]["trails#format"]==6 and previous[file]["trails#options"]==nil
         and previous[file]["trails#zones"]==nil and previous[file]["trails.zone(0)#name"]==nil,
-        "format 5 omits retired data")
+        "format 6 omits retired data")
     local again=machine(true,previous)
     local target=again.plant(40,40,3,6);target.ground=1
     again.t:pass(40,40,{},true)
@@ -622,8 +666,163 @@ do
     sim.t.world.dirt=nil
     sim.t.months=1; sim.t:maintenance()
     check(sim.t.cells[0] and spot[2][1]==0,"missing paint layer keeps pending recovery")
+    sim.t:advance(6000)
     sim.t.months=4; sim.t:maintenance()
     check(spot[2][1]==5 and not sim.t.cells[0],"missing dirt layer does not discard original vegetation")
+end
+
+-- Regression: visible dirt after grass returns. Compare the actual weights,
+-- including original dirt and four different blends in a single cell.
+local function mixed()
+    return {{[2]=255},{[1]=13,[2]=204,[3]=38},{[2]=75,[3]=180},{[1]=255}}
+end
+local function matchesTexture(spot,expected,tolerance)
+    for i,weights in ipairs(expected) do
+        for id=0,4 do
+            if math.abs((spot.layers[i][id] or 0)-(weights[id] or 0))>(tolerance or 1) then return false end
+        end
+    end
+    return true
+end
+do
+    local source,copy=host.plant(70,0,2,5),guest.plant(70,0,2,5)
+    source.layers,copy.layers=mixed(),mixed()
+    local key=T.id(70,0)
+    repeatPass(9,70,0)
+    check(not T.cells[key].original,"no texture snapshot before dirt painting")
+    repeatPass(1,70,0)
+    local original=T.cells[key].original
+    check(original and source.layers[1][1]==32 and source.layers[2][1]>32,
+        "light dirt retains natural dirt as part of the blend")
+    local light=clone(source.layers)
+    repeatPass(5,70,0)
+    local moderate=clone(source.layers)
+    repeatPass(5,70,0)
+    check(T.cells[key].original==original and matchesTexture(copy,source.layers),"host snapshot stays fixed across stages")
+    check(source.layers[4][1]==255,"existing dirt remains intact")
+    local start=T.months
+    for month,expected in ipairs({moderate,light,mixed(),mixed()}) do
+        T.months=start+month
+        for tick=1,10 do T:maintenance(); T:network(100) end
+        check(matchesTexture(source,expected) and matchesTexture(copy,expected),
+            "host and guest restore all four blends at month "..month)
+        if month==3 then
+            check(source[2][1]==0 and T.cells[key].original==original,"texture restored before vegetation")
+        end
+    end
+    check(source[2][1]==5 and copy[2][1]==5 and not T.cells[key],"complete recovery releases verified snapshot")
+end
+do
+    local saved={}
+    local sim=machine(true,saved)
+    local spot=sim.plant(-2,-1,2,5)
+    spot.layers=mixed()
+    travel(sim,worker(sim,-2,-1,false),20,false)
+    local id=sim.t.id(-2,-1)
+    local original=sim.t.cells[id].original
+    sim.t.months=1; sim.t:maintenance()
+    check(sim.t:save() and sim.t.cells[id].paint==72,"save a partially recovered blend")
+    local reload=machine(true,saved)
+    check(reload.t.cells[id].original==original,"reload preserves pre-wear weights at negative coordinates")
+    travel(reload,worker(reload,-2,-1,false),5,false)
+    check(reload.t.cells[id].paint==112 and reload.t.cells[id].original==original,"fresh traffic cannot replace the original blend")
+    reload.t.months=5; reload.t:maintenance()
+    check(matchesTexture(reload.land(-2,-1),mixed()) and not reload.t.cells[id],"time skip restores all textures after reload")
+    local xml=saved[sim.t:historyPath()]
+    xml["trails.layer(2)#name"]="differentMap"
+    check(not machine(true,saved).t.active,"reject a changed texture layout")
+    xml["trails.layer(2)#name"]="forestGrass"
+    xml["trails.cell(0)#original"]="99:255"
+    check(not machine(true,saved).t.active,"reject invalid original layer index")
+end
+for _,month in ipairs({0,3}) do
+    local sim=machine(true,{})
+    local spot=sim.plant(0,0,2,5)
+    travel(sim,worker(sim,0,0,false),20,false)
+    sim.t.months=month; sim.t:maintenance()
+    spot.layers[1]={[4]=255}
+    local prior=sim.env.writes
+    sim.t.months=month+1; sim.t:maintenance()
+    check(spot.layers[1][4]==255 and sim.env.writes==prior and spot[2][1]==0
+        and not sim.t.cells[0],"landscaping overrides recovery after month "..month)
+end
+do
+    local saved={}
+    local sim=machine(true,saved)
+    local spot=sim.plant(0,0,2,5)
+    spot.layers=mixed()
+    travel(sim,worker(sim,0,0,false),20,false)
+    sim.env.blockWrites=true
+    sim.t.months=4; sim.t:maintenance()
+    check(sim.t.cells[0].original and spot[2][1]==0 and sim.t:save(),"failed restoration preserves snapshot and vegetation history")
+    local writes=sim.env.writes
+    sim.t:maintenance()
+    check(sim.env.writes==writes,"failed write retry is throttled")
+    local resumed=machine(true,saved)
+    check(matchesTexture(resumed.land(0,0),mixed()) and not resumed.t.cells[0],"reload retries a failed texture restoration")
+end
+for _,mode in ipairs({"oneTexel","normalized","independent","halfScale","shortBrush"}) do
+    local sim=machine(true,{})
+    local spot=sim.plant(0,0,2,5)
+    sim.env[mode]=true
+    spot.layers=mixed()
+    if mode=="shortBrush" then
+        for i=1,4 do spot.layers[i]={[1]=174,[2]=57,[3]=3,[4]=21} end
+    end
+    if mode=="halfScale" then
+        sim.env.full=128
+        for i=1,4 do spot.layers[i]={[2]=96,[3]=32} end
+    end
+    local before=clone(spot.layers)
+    travel(sim,worker(sim,0,0,false),20,false)
+    check(sim.t.cells[0].paint==112 and not matchesTexture(spot,before),"dirt on "..mode.." surface")
+    sim.t.months=4; sim.t:maintenance()
+    check(matchesTexture(spot,before,mode=="shortBrush" and 2) and not sim.t.cells[0],"full restoration on "..mode.." surface")
+end
+do
+    local sim=machine(true,{})
+    local spot=sim.plant(0,0,2,5)
+    sim.env.getTerrainLayerAtWorldPos=nil
+    travel(sim,worker(sim,0,0,false),10,false)
+    check(sim.env.writes==0 and not sim.t.cells[0].original,"no dirt without a readable original")
+    sim.t:advance(6000);sim.t.months=1;sim.t:maintenance()
+    check(spot[2][1]==5,"vegetation still recovers without texture access")
+end
+do
+    local saved={}
+    local sim=machine(true,saved)
+    sim.plant(0,0,2,5)
+    travel(sim,worker(sim,0,0,false),20,false)
+    assert(sim.t:save())
+    local xml=saved[sim.t:historyPath()]
+    xml["trails#format"]=5
+    xml["trails.cell(0)#original"],xml["trails.cell(0)#lastPaint"]=nil,nil
+    local old=machine(true,saved)
+    old.t.months=1;old.t:maintenance()
+    assert(old.t:save())
+    local migrated=machine(true,saved)
+    migrated.t.months=4;migrated.t:maintenance()
+    check(old.env.writes==0 and migrated.env.writes==0 and migrated.land(0,0)[2][1]==5,
+        "pre-snapshot saves retain vegetation recovery without guessing the old texture")
+end
+
+do
+    local saved={}
+    local sim=machine(true,saved)
+    local spot=sim.plant(0,0,2,5)
+    spot.layers=mixed()
+    travel(sim,worker(sim,0,0,false),20,false)
+    local setter=sim.env.setTerrainLayerAtWorldPos
+    sim.env.setTerrainLayerAtWorldPos=function(...)
+        setter(...)
+        sim.env.getTerrainLayerAtWorldPos=nil
+    end
+    sim.t.months=3;sim.t:maintenance()
+    check(sim.t.cells[0].unconfirmed and sim.t:save(),"interrupted readback preserves both original and requested blend")
+    local nextGame=machine(true,saved)
+    nextGame.t.months=4; nextGame.t:maintenance()
+    check(matchesTexture(nextGame.land(0,0),mixed()) and nextGame.land(0,0)[2][1]==5 and not nextGame.t.cells[0],
+        "verify interrupted paint on reload before releasing the record")
 end
 
 local traffic=machine(true,{})

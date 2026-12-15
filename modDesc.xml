@@ -3,7 +3,7 @@
     <!-- Silo reads the following GitHub URL for update checks.
          https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation -->
     <author>Lemmiwinkzzzz</author>
-    <version>0.2.0.2</version>
+    <version>0.2.0.3</version>
     <title><en>Dynamic Terrain Degradation</en></title>
     <description>
         <en><![CDATA[Repeated traffic wears down wild grass and ground cover. Dirt paths form on busy routes. When traffic stops, dirt fades in stages before vegetation returns.
@@ -16,6 +16,7 @@ Supports single-player and player-hosted multiplayer. Back up your save before f
     <multiplayer supported="true"/>
     <extraSourceFiles>
         <sourceFile filename="scripts/Model.lua"/>
+        <sourceFile filename="scripts/Textures.lua"/>
         <sourceFile filename="scripts/Terrain.lua"/>
         <sourceFile filename="scripts/Network.lua"/>
         <sourceFile filename="scripts/Storage.lua"/>

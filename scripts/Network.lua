@@ -53,6 +53,8 @@ function DTDFrameEvent:writeStream(s,connection)
             streamWriteInt32(s,p.count)
             streamWriteUIntN(s,p.before,16)
             streamWriteUIntN(s,p.after,16)
+        elseif v.kind==3 then
+            streamWriteString(s,v.texture)
         else
             streamWriteUIntN(s,v.value,8)
         end
@@ -77,6 +79,8 @@ function DTDFrameEvent:readStream(s,connection)
             p.before=streamReadUIntN(s,16)
             p.after=streamReadUIntN(s,16)
             v.patch=p
+        elseif v.kind==3 then
+            v.texture=streamReadString(s)
         else
             v.value=streamReadUIntN(s,8)
         end
@@ -94,7 +98,7 @@ function DTDFrameEvent:run(connection)
         elseif v.kind==2 then
             if T:ground(v.i,v.j)==v.ground then T:transition(v,v.patch,v.reverse) end
         elseif v.kind==3 then
-            T:paintCell(v,v.value)
+            T:receiveTexture(v)
         end
     end
 end
@@ -146,6 +150,8 @@ function T:network(dt)
                     end
                     peer.part=peer.part+1
                 else
+                    local texture=self:currentTexture(c)
+                    if texture then batch[#batch+1]={kind=3,i=c.i,j=c.j,texture=texture} end
                     peer.part,peer.index=0,peer.index+1
                 end
             end
