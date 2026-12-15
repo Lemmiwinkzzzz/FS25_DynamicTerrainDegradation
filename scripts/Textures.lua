@@ -2,6 +2,7 @@
 -- positions before writing any of them. Several positions can share a texel.
 local T=DTD
 local offsets={{.125,.125},{.125,.375},{.375,.125},{.375,.375}}
+T.brushOffsets=offsets
 
 -- Resolve the map's ground type once. Combined brushes name a group,
 -- while the surface weights refer to its individual paintable members.
@@ -480,19 +481,27 @@ function T:inspectTexture(c)
     return not c.lastPaint or matchesHistory(self.world,c,current,encoded),encoded
 end
 
+-- A plant-only square may cross a paved edge. Check all brush samples
+-- before any texture write on either PC.
+local function paintable(self,c)
+    local g,softness=self:ground(c.i,c.j,true)
+    return g==-1 and softness~=T.plantsOnly
+end
+
 -- true = verified, false = external edit, nil = retry without losing history.
 function T:paintCell(c,strength)
-    if not self.host or self:ground(c.i,c.j)~=-1 then return false end
+    if not self.host then return false end
+    if c.softness==T.plantsOnly then
+        if strength>0 then return false end
+        return self:inspectTexture(c)
+    end
+    if not paintable(self,c) then return false end
     -- Earlier builds did not capture the ground. Never infer original grass.
     if c.legacyPaint then return strength<=c.paint end
     if c.retryPaint and self.tick<c.retryPaint then return nil end
     local w=self.world
     if strength>0 and not w.dirt and c.paint==0 then return nil end
     if strength>0 and not w.dirt then return pending(self,c) end
-    for i=1,4 do
-        local x,_,z=position(self,c,i)
-        if self:surface(x,z)~=-1 then return false end
-    end
     local current,reason=read(self,c)
     if not current then return pending(self,c,reason) end
     local before=pack(current)
@@ -536,11 +545,7 @@ function T:currentTexture(c)
 end
 
 function T:receiveTexture(c)
-    if self.host or not setTerrainLayerAtWorldPos or self:ground(c.i,c.j)~=-1 then return end
-    for i=1,4 do
-        local x,_,z=position(self,c,i)
-        if self:surface(x,z)~=-1 then return end
-    end
+    if self.host or not setTerrainLayerAtWorldPos or not paintable(self,c) then return end
     local target=unpackSamples(self.world,c.texture)
     local current=target and read(self,c)
     if current then apply(self,c,target,current) end

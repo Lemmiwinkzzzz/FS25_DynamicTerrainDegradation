@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.12"}
+DTD = {version = "0.2.0.13"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -9,20 +9,36 @@ local stages = {
     {passes=20, paint=112, depth=.012}
 }
 T.firstPaint=stages[2].paint
-local WEAR_PASSES, ESTABLISHED = stages[1].passes, stages[#stages].passes
-
--- Visual bumpiness, independent of wheel physics. Interpolate once per load.
-T.treadDepth={.045,.043,.040}
-for index=2,#stages do
-    local a,b=stages[index-1],stages[index]
-    for n=a.passes,b.passes do
-        local t=(n-a.passes)/(b.passes-a.passes)
-        T.treadDepth[n]=a.depth+(b.depth-a.depth)*t
+local WEAR_PASSES=stages[1].passes
+-- Softness in thousandths keeps thresholds identical on host, guest and disk.
+-- A negative value permits vegetation changes only. Fields use neutral treads.
+T.neutral=600
+T.plantsOnly=-1
+local profiles={}
+function T.profile(softness)
+    local s=softness or T.neutral
+    if profiles[s] then return profiles[s] end
+    local rate=s<=600 and (.5+s/1200) or (1+(s-600)/800)
+    local p={alpha=1+(rate-1)*.1,depth={.045*rate,.043*rate,.040*rate},passes={WEAR_PASSES}}
+    -- Anchor tread depth to each actual paint threshold, even on firm soil.
+    for index=2,#stages do
+        local a,b=stages[index-1],stages[index]
+        local first=p.passes[index-1]
+        local last=math.ceil(b.passes/rate-1e-7)
+        p.passes[index]=last
+        for n=first,last do
+            local t=(n-first)/(last-first)
+            p.depth[n]=(a.depth+(b.depth-a.depth)*t)*rate
+        end
     end
+    p.limit=p.passes[#stages]
+    profiles[s]=p
+    return p
 end
 
-function T.treadPasses(n)
-    return math.min(n,ESTABLISHED)
+function T.treadPasses(n,softness)
+    if softness==T.plantsOnly then return 0 end
+    return math.min(n,T.profile(softness).limit)
 end
 
 function T.id(i,j)
@@ -40,7 +56,7 @@ end
 
 function T:reset()
     self.cells,self.order,self.marks = {},{},{}
-    self.palette,self.remoteColors=nil,{}
+    self.palette,self.remoteColors,self.remoteSoftness=nil,{},{}
     self.previews=setmetatable({},{__mode="k"})
     self.routes=setmetatable({},{__mode="k"})
     self.cool=setmetatable({},{__mode="k"})
@@ -81,11 +97,11 @@ function T:insert(c)
 end
 
 function T:mark(c,passes)
-    local count=T.treadPasses(passes)
+    local count=T.treadPasses(passes,c.softness)
     local k = T.id(c.i,c.j)
     if (self.marks[k] or 0) == count then return end
     self.marks[k] = count>0 and count or nil
-    self:emit({kind=1,i=c.i,j=c.j,value=count})
+    self:emit({kind=1,i=c.i,j=c.j,value=count,softness=c.softness})
 end
 
 function T:retire(c)
@@ -115,9 +131,10 @@ function T:clockStamp(c)
     c.days,c.months = self.days,self.months
 end
 
-local function paintStrength(passes)
+local function paintStrength(passes,softness)
+    local thresholds=T.profile(softness).passes
     for i=#stages,2,-1 do
-        if passes>=stages[i].passes then return stages[i].paint end
+        if passes>=thresholds[i] then return stages[i].paint end
     end
     return 0
 end
@@ -134,7 +151,7 @@ function T:pass(i,j,vehicle,allowCrop)
         self:recover(c)
         c=self.cells[k]
     end
-    local ground,kind,fruit,damaged = self:classify(i,j,c,allowCrop)
+    local ground,kind,fruit,damaged,softness = self:classify(i,j,c,allowCrop)
     if not kind then return end
     if c and (c.ground~=ground or c.kind~=kind or c.fruit~=fruit) then
         self:forgetEdit(c)
@@ -148,12 +165,14 @@ function T:pass(i,j,vehicle,allowCrop)
             -- The current crossing is pass one on the newly painted surface.
             self:forgetEdit(c)
             c=nil
+            ground,kind,fruit,damaged,softness=self:classify(i,j,nil,allowCrop)
+            if not kind then return end
         elseif valid==nil and c and c.original then
             return
         end
     end
     if not c then
-        c={i=i,j=j,ground=ground,kind=kind,fruit=fruit,n=0,paint=0,patches={}}
+        c={i=i,j=j,ground=ground,kind=kind,fruit=fruit,softness=softness,n=0,paint=0,patches={}}
         self:insert(c)
     end
     if baseline and not c.original then
@@ -169,16 +188,16 @@ function T:pass(i,j,vehicle,allowCrop)
         c.patches,c.n={},0
     end
     self:clockStamp(c)
-    c.n = math.min(25,c.n+1)
+    c.n = math.min(kind=="wild" and 40 or 25,c.n+1)
     if c.n < WEAR_PASSES then
         if kind=="wild" then self:mark(c,c.n) end
         return
     end
     self:damage(c)
-    if kind=="crop" then return end
+    if kind=="crop" or c.softness==T.plantsOnly then return end
     self:mark(c,c.n)
     if kind=="wild" then
-        local level = paintStrength(c.n)
+        local level = paintStrength(c.n,c.softness)
         if level>c.paint and not c.legacyPaint then
             local applied=self:paintCell(c,level)
             if applied then c.paint=level
@@ -199,7 +218,7 @@ end
 -- stops enhancing new marks but cannot remove a segment already drawn.
 function T:eraseTracks(i,j)
     local k=T.id(i,j)
-    self.marks[k],self.remoteColors[k]=nil,nil
+    self.marks[k],self.remoteColors[k],self.remoteSoftness[k]=nil,nil,nil
     if self:ground(i,j)~=-1 then return end
     local x,z=i*.5,j*.5
     local erase=FSDensityMapUtil.eraseTireTrack
@@ -223,7 +242,8 @@ function T:recover(c)
     if c.kind=="wild" and c.paint>0 then
         -- Apply only the final visible stage after a time skip. Preserve
         -- fractional months and the original patches until vegetation returns.
-        local target=stages[dirtStage(c.paint)-elapsed]
+        local index=dirtStage(c.paint)-elapsed
+        local target=stages[index]
         if target then
             local applied=self:restore(c,target.paint)
             if applied==nil then return end
@@ -231,7 +251,7 @@ function T:recover(c)
                 self:forgetEdit(c)
                 return
             end
-            c.paint,c.n=target.paint,target.passes
+            c.paint,c.n=target.paint,T.profile(c.softness).passes[index]
             c.months=c.months+elapsed
             if target.paint==0 then
                 clearRecoveredTracks(self,c)

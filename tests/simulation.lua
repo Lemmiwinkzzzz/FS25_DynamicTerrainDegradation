@@ -19,7 +19,7 @@ local function machine(host,storage,terrain)
     local map=clone(history and history.simulatedTerrain or {})
     local function land(i,j)
         local key=i.."/"..j
-        if not map[key] then map[key]={ground=-1,depth=.2,paint=0} end
+        if not map[key] then map[key]={ground=-1,depth=.6,paint=0} end
         return map[key]
     end
     local function plant(i,j,id,state)
@@ -38,7 +38,7 @@ local function machine(host,storage,terrain)
         environment={currentDay=1,daysPerPeriod=1,dayTime=0},
         foliageSystem={decoFoliages={{layerName="shrubs",terrainDataPlaneId=5,startStateChannel=0,numStateChannels=4}}}}
     env.getTerrainHeightAtWorldPos=function() return 0 end
-    env.getTerrainAttributesAtWorldPos=function(_,x,y,z) return 0,0,0,at(x,z).depth end
+    env.getTerrainAttributesAtWorldPos=function(_,x,y,z) local c=at(x,z); return 0,0,0,c.depth,c.material end
     -- Model four texture samples per cell. A zero-strength brush has no
     -- effect. Painting any layer scales the other weights at that position.
     local names=terrain and terrain.names or {"roadDirt","dirt","forestGrass","leafLitter","gravel","grassBrush"}
@@ -163,7 +163,7 @@ local function machine(host,storage,terrain)
         -- The game saves terrain separately from the mod XML.
         xml.simulatedTerrain={}
         for k,c in pairs(map) do
-            if c.layers then xml.simulatedTerrain[k]={ground=c.ground,depth=c.depth,paint=c.paint,layers=clone(c.layers)} end
+            if c.layers then xml.simulatedTerrain[k]={ground=c.ground,depth=c.depth,material=c.material,paint=c.paint,layers=clone(c.layers)} end
         end
         storage[xml.path]=xml
         return true
@@ -308,9 +308,9 @@ check(remote.native==1,"stubble still uses base game")
 local grass=host.plant(-2,-3,1,5); grass.ground=4
 repeatPass(4,-2,-3)
 check(grass[1][1]==0 and grass.paint==0 and grass.ground==4,"planted grass uses field threshold without dirt")
-local hard=host.plant(-5,0,2,6); hard.depth=0
+local hard=host.plant(-5,0,2,6); hard.depth,hard.material=0,7
 repeatPass(6,-5,0)
-check(hard[2][1]==6 and hard.paint==0,"hard surface stays intact")
+check(hard[2][1]==0 and hard.paint==0 and not T.marks[T.id(-5,0)],"foliage wears on hard ground without changing pavement or tracks")
 local edge=host.plant(-6,0,2,6); edge.partial=true
 repeatPass(6,-6,0)
 check(edge[2][1]==6,"mixed field edges skipped")
@@ -1203,7 +1203,7 @@ do
     local lastDepth=1
     for n=1,25 do
         travel(sim,tractor,1,true)
-        local opacity,blend,depth=.25,.2,t.treadDepth[math.min(20,n)]
+        local opacity,blend,depth=.25,.2,t.profile(t.neutral).depth[math.min(20,n)]
         assert(n>20 or depth<lastDepth)
         lastDepth=depth
         if targets[n] then assert(near(depth,targets[n])) end
@@ -1416,6 +1416,157 @@ do
     travel(unknown,worker(unknown,0,0,false),10,false)
     check(unknown.env.sceneClosed and unknown.land(0,0).paint==32 and sample(view(unknown),.125,.125,1,1,1,.2),
         "missing map RGB keeps 20% wheel tint and normal wear")
+end
+
+-- The original softness controls the entire path, including guest rendering.
+do
+    local function connect(sim,other)
+        stream(sim.env)
+        stream(other.env)
+        local function send(_,event)
+            local s={}
+            event:writeStream(s,client)
+            other.env.DTDFrameEvent.emptyNew():readStream(s,server)
+            assert(#s==0)
+            frames=frames+1
+        end
+        local peer={getIsServer=client.getIsServer,sendEvent=send}
+        sim.peer=peer
+        sim.env.g_server.broadcastEvent=send
+        sim.env.DTDJoinEvent.emptyNew():run(peer)
+        sim.t:network(100)
+    end
+    local function view(m)
+        local w=m.vehicle(true,.25,.25)
+        m.env.WheelDestruction.finalize(w)
+        return function(depth,opacity,blend,base)
+            w.wheel.physics.getGroundAttributes=function() return .8,.5,.2,.07,7,base or .5,.65 end
+            local _,_,_,d,mat,a,b=w.vehicle:updateTireTrackNode({wheel=w.wheel,linkNode=w.wheel.repr},true)
+            return math.abs(depth-d)<1e-8 and math.abs(opacity-a)<1e-8 and mat==7 and b==blend
+        end
+    end
+    for _,row in ipairs({{0,.5,20,30,40},{200,2/3,15,23,30},{400,5/6,12,18,24},
+            {591,.9925,11,16,21},{600,1,10,15,20},{800,1.25,8,12,16},{1000,1.5,7,10,14}}) do
+        local s,rate,light,medium,maximum=table.unpack(row)
+        local msg=" at softness "..s/1000
+        local saved={}
+        local sim,visitor=machine(true,saved),machine(false,{})
+        local c,v=sim.plant(0,0,5,13),visitor.plant(0,0,5,13)
+        c.depth,v.depth,c.material,v.material=s/1000,s/1000,1,1
+        connect(sim,visitor)
+        local a,b=view(sim),view(visitor)
+        local alpha=.5*(1+(rate-1)*.1)
+        check(a(.045*rate,alpha,.2) and b(.045*rate,alpha,.2) and not sim.t.cells[0],"first preview"..msg)
+        check(a(.045*rate,0,.2,0) and b(.045*rate,math.min(1,alpha*2),.2,1),"opacity limits"..msg)
+        local depths={[1]=.045,[2]=.043,[3]=.040,[4]=.035,[light]=.028,[medium]=.020,[maximum]=.012}
+        for n=1,maximum+1 do
+            sim.t:pass(0,0,{},false)
+            sim.t:network(100)
+            local stage=n>=maximum and 112 or n>=medium and 72 or n>=light and 32 or 0
+            assert(c.paint==stage and v.paint==stage and sim.t.cells[0].paint==stage,msg.." pass "..n)
+            assert(c[5][1]==(n<4 and 13 or 0) and c[5][1]==v[5][1])
+            assert(visitor.t.remoteSoftness[0]==s and visitor.t.marks[0]==math.min(n,maximum))
+            if depths[n] then
+                check(a(depths[n]*rate,alpha,.2) and b(depths[n]*rate,alpha,.2),"host and guest pass "..n..msg)
+            end
+            if n==light then c.depth,v.depth=.73,.9 end
+            if n==26 then
+                assert(sim.t:save())
+                local reload=machine(true,clone(saved))
+                check(reload.t.cells[0].n==26 and reload.t.cells[0].softness==s and reload.t.marks[0]==26,
+                    "save above legacy counter limit"..msg)
+                for _=27,maximum do reload.t:pass(0,0,{},false) end
+                check(reload.land(0,0).paint==112,"resume firm soil wear"..msg)
+            end
+        end
+        check(sim.t:save() and sim.t.cells[0].softness==s,"preserve first surface"..msg)
+        local reload,late=machine(true,saved),machine(false,{})
+        late.plant(0,0,5,13)
+        connect(reload,late)
+        local t=reload.t
+        check(t.cells[0].n==math.min(maximum+1,40) and late.t.remoteSoftness[0]==s
+            and late.land(0,0)[5][1]==0 and view(late)(.012*rate,alpha,.2),"late join after load"..msg)
+        for month,n in ipairs({medium,light,4,0}) do
+            t.months=month
+            t:maintenance()
+            t:network(100)
+            assert((t.cells[0] and t.cells[0].n or 0)==n)
+            assert((late.t.marks[0] or 0)==(month<3 and n or 0))
+            assert(late.t.remoteSoftness[0]==(month<3 and s or nil))
+            assert(reload.land(0,0).paint==({72,32,0,0})[month])
+            assert(late.land(0,0)[5][1]==(month==4 and 13 or 0))
+        end
+        check(reload.land(0,0)[5][1]==13 and late.land(0,0).erases==1,"reverse recovery"..msg)
+    end
+    local saved={}
+    local sim=machine(true,saved)
+    local c=sim.plant(0,0,5,7)
+    c.depth,c.material=0,1
+    for _=1,32 do sim.t:pass(0,0,{},false) end
+    assert(sim.t:save())
+    for key,value in pairs({softness=1001,extraPasses=16}) do
+        local bad=clone(saved)
+        bad["savegame1/modSettings/DynamicTerrainDegradation.xml"]["trails.cell(0)#"..key]=value
+        check(machine(true,bad).t.readOnly,"reject invalid saved "..key)
+    end
+    c.depth,c.layers=1,nil
+    sim.t:pass(0,0,{},false)
+    check(sim.t.cells[0].n==1 and sim.t.cells[0].softness==1000,"repaint starts new softness history")
+
+    local solid,remote=machine(true,{}),machine(false,{})
+    local function register(m)
+        local fs=m.env.g_currentMission.foliageSystem
+        fs.decoFoliages={customFerns={terrainDataPlaneId=5,startChannel=0,numChannels=4}}
+        m.t:update(1001)
+        assert(m.t.world.byName["@customFerns"] and not m.t.world.byName["@shrubs"])
+        m.env.getTerrainDataPlaneByName=function(_,name) if name=="customPetals" then return 6 end end
+        fs.paintableFoliages={{layerName="customPetals",startChannel=0,numStateChannels=4},
+            {layerName="alias",terrainDataPlaneId=5,startChannel=0,numChannels=4},
+            {layerName="cropAlias",terrainDataPlaneId=3,startChannel=0,numChannels=4},
+            {layerName="invalid",terrainDataPlaneId=9,startChannel=31,numChannels=4}}
+        m.t:update(1001)
+        assert(#m.t.world.deco==2 and m.t.world.byName["@customPetals"])
+        fs.decoFoliages.anotherLayer={terrainDataPlaneId=7,startChannel=0,numChannels=4}
+        m.t:update(1001)
+        assert(#m.t.world.deco==3)
+        m.plant(0,0,5,12)
+        m.plant(0,0,6,7)
+        m.plant(0,0,7,2)
+        local original=m.env.getTerrainAttributesAtWorldPos
+        m.env.getTerrainAttributesAtWorldPos=function(root,x,y,z,...)
+            if x==.125 and z==.375 then return 0,0,0,0,7 end
+            return original(root,x,y,z,...)
+        end
+    end
+    register(solid)
+    register(remote)
+    connect(solid,remote)
+    for n=1,41 do
+        solid.t:pass(0,0,{},false)
+        solid.t:network(100)
+        for _,m in ipairs({solid,remote}) do
+            local spot=m.land(0,0)
+            assert(spot[5][1]==(n<4 and 12 or 0) and spot[6][1]==(n<4 and 7 or 0) and spot[7][1]==(n<4 and 2 or 0))
+            assert(m.env.writes==0 and not m.t.marks[0])
+        end
+    end
+    check(view(solid)(.07,.5,.65) and view(remote)(.07,.5,.65),"custom layers wear at a paved edge with native tracks")
+    solid.t.months=1
+    solid.t:maintenance()
+    solid.t:network(100)
+    for _,m in ipairs({solid,remote}) do
+        local spot=m.land(0,0)
+        check(spot[5][1]==12 and spot[6][1]==7 and spot[7][1]==2 and not spot.erases and m.env.writes==0,
+            "custom layers recover without pavement changes")
+    end
+    solid.plant(1,0,5,8).partial=true
+    solid.plant(2,0,5,8).ground=1
+    solid.plant(3,0,5,8)
+    solid.plant(3,0,3,6)
+    for i=1,3 do
+        for _=1,10 do solid.t:pass(i,0,{},false) end
+        check(solid.land(i,0)[5][1]==8 and not solid.t.cells[solid.t.id(i,0)],"exclude field boundary, field or crop "..i)
+    end
 end
 
 local traffic=machine(true,{})

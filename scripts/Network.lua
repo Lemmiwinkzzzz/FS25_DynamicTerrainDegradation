@@ -60,6 +60,7 @@ function DTDFrameEvent:writeStream(s,connection)
         elseif v.kind==1 then
             streamWriteUIntN(s,v.value,8)
             if v.value>0 then
+                streamWriteUIntN(s,v.softness or T.neutral,10)
                 local colors=T:treadColors(T.id(v.i,v.j))
                 local mode=colors==nil and FIELD or colors==T.nativeTint and NATIVE
                     or type(colors)=="table" and MIXED or UNIFORM
@@ -97,6 +98,7 @@ function DTDFrameEvent:readStream(s,connection)
         elseif v.kind==1 then
             v.value=streamReadUIntN(s,8)
             if v.value>0 then
+                v.softness=streamReadUIntN(s,10)
                 local mode=streamReadUIntN(s,2)
                 if mode==NATIVE then
                     v.colors=T.nativeTint
@@ -124,6 +126,7 @@ function DTDFrameEvent:run(connection)
             local k=T.id(v.i,v.j)
             T.marks[k]=v.value>0 and v.value or nil
             T.remoteColors[k]=v.colors
+            T.remoteSoftness[k]=v.softness
         elseif v.kind==2 then
             if T:ground(v.i,v.j)==v.ground then T:transition(v,v.patch,v.reverse) end
         elseif v.kind==3 then
@@ -172,7 +175,7 @@ function T:network(dt)
                     peer.part,peer.index=0,peer.index+1
                 elseif peer.part==0 then
                     if self.marks[k] then
-                        batch[#batch+1]={kind=1,i=c.i,j=c.j,value=self.marks[k]}
+                        batch[#batch+1]={kind=1,i=c.i,j=c.j,value=self.marks[k],softness=c.softness}
                     end
                     peer.part=1
                 elseif c.patches[peer.part] then

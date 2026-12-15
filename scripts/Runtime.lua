@@ -37,12 +37,12 @@ local function preview(vehicle,wheel,i,j,k)
     -- landscaping or field work changed the surface while the wheel stopped.
     local now=T.host and T.tick or T.net.elapsed
     if entry.key~=k or now>=entry.expires then
-        local _,kind=T:classify(i,j,nil,false)
+        local _,kind,_,_,softness=T:classify(i,j,nil,false)
         entry.key,entry.expires=k,now+250
         entry.i,entry.j,entry.index=i,j,nil
-        entry.depth=kind=="wild" and T.treadDepth[1] or nil
+        entry.profile=kind=="wild" and softness~=T.plantsOnly and T.profile(softness) or nil
     end
-    return entry.depth,entry
+    return entry.profile,entry
 end
 
 local function render(vehicle,original,node,allowed,...)
@@ -52,17 +52,23 @@ local function render(vehicle,original,node,allowed,...)
         local x,_,z=getWorldTranslation(node.linkNode)
         local i,j=math.floor(x*2),math.floor(z*2)
         local k=T.id(i,j)
-        local depth,entry=T.treadDepth[T.marks[k]],nil
-        if not depth then depth,entry=preview(vehicle,wheel,i,j,k) end
-        if depth then
+        local count,profile,entry=T.marks[k]
+        if count then
+            local cell=T.cells[k]
+            profile=T.profile(cell and cell.softness or T.remoteSoftness[k])
+        else
+            profile,entry=preview(vehicle,wheel,i,j,k)
+        end
+        if profile then
+            local depth=profile.depth[count or 1]
             local r,g,b,blend=T:treadColor(k,x,z,entry)
             local physics=wheel.physics
             local sample=setmetatable({}, {__index=physics})
             function sample:getGroundAttributes()
                 local red,green,blue,_,material,alpha=physics:getGroundAttributes()
-                -- FS25 controls opacity, including zero. The blend controls
-                -- only the contribution of the supplied RGB to the tread.
-                return r or red,g or green,b or blue,depth,material,alpha,blend
+                -- Keep native zero and the neutral grass response intact.
+                local opacity=math.min(1,(alpha or 0)*profile.alpha)
+                return r or red,g or green,b or blue,depth,material,opacity,blend
             end
             local view=setmetatable({physics=sample},{__index=wheel})
             node=setmetatable({wheel=view},{__index=node,__newindex=node})
@@ -148,7 +154,7 @@ end
 
 function T:loadMap()
     self:reset()
-    self.layerTime,self.retryAt=0,nil
+    self.layerTime,self.retryAt,self.foliageCheck=0,nil,0
     self.host=g_server~=nil
     self.active,self.synced,self.starting=false,false,false
     if g_modIsLoaded and g_modIsLoaded.FS25_DynamicFarmTrails then
@@ -219,9 +225,10 @@ function T:update(dt)
     end
     if not self.active then return end
     local flora=g_currentMission.foliageSystem
-    if flora and (self.world.system~=flora or self.world.decorCount~=#(flora.decoFoliages or {})
-        or self.world.paintCount~=#(flora.paintableFoliages or {})) then
-        self:mapLayers()
+    self.foliageCheck=self.foliageCheck+dt
+    if flora and (self.world.system~=flora or self.foliageCheck>=1000) then
+        self.foliageCheck=0
+        if self:foliageChanged(flora) then self:mapLayers() end
     end
     if self.host then
         self:advance(dt,calendar(g_currentMission.environment))

@@ -2,13 +2,30 @@
 local T = DTD
 local function reader(root, f, name, plane, deco)
     local first,bits = f.startStateChannel,f.numStateChannels
-    if not plane or plane<=0 or not first or not bits or first<0 or bits<1
+    -- Decorative and paintable registrations may use the map channel names.
+    if deco then first,bits=first or f.startChannel,bits or f.numChannels end
+    if type(plane)~="number" or plane<=0 or plane%1~=0 or type(first)~="number" or type(bits)~="number"
+            or first%1~=0 or bits%1~=0 or first<0 or bits<1
             or bits>16 or first+bits>32 or #name>128 then return end
     local m=DensityMapModifier.new(plane,first,bits,root)
     local filter=DensityMapFilter.new(plane,first,bits,root)
     if not m or not filter then return end
     if deco and m.setNewTypeIndexMode then m:setNewTypeIndexMode(1) end
     return {map=m,filter=filter,key=name,first=first,bits=bits,fruit=f,deco=deco}
+end
+
+-- Some maps register layers by name rather than as an array.
+local function entries(list)
+    local count=0
+    for _ in pairs(list or {}) do count=count+1 end
+    return count
+end
+
+function T:foliageChanged(system)
+    local w=self.world
+    return w.system~=system or w.decorList~=system.decoFoliages or w.paintList~=system.paintableFoliages
+        or w.decorCount~=entries(system.decoFoliages)
+        or w.paintCount~=entries(system.paintableFoliages)
 end
 
 function T:mapLayers()
@@ -38,12 +55,13 @@ function T:mapLayers()
     end
     local system=mission.foliageSystem or {}
     w.system=mission.foliageSystem
-    w.decorCount=#(system.decoFoliages or {})
-    w.paintCount=#(system.paintableFoliages or {})
+    w.decorList,w.paintList=system.decoFoliages,system.paintableFoliages
+    w.decorCount=entries(system.decoFoliages)
+    w.paintCount=entries(system.paintableFoliages)
     for _,list in ipairs({system.decoFoliages or {},system.paintableFoliages or {}}) do
-        for _,entry in pairs(list) do
-            local name=type(entry)=="table" and entry.layerName
-            if type(name)=="string" and not w.byName[name:upper()] then
+        for key,entry in pairs(list) do
+            local name=type(entry)=="table" and (entry.layerName or (type(key)=="string" and key))
+            if type(name)=="string" and name~="" and not w.byName[name:upper()] and not w.byName["@"..name] then
                 local id=entry.terrainDataPlaneId
                 if (not id or id==0) and getTerrainDataPlaneByName then id=getTerrainDataPlaneByName(root,name) end
                 if id and not used[id] then
@@ -59,7 +77,11 @@ function T:mapLayers()
     self.world=w
     print(string.format("[DTD] %d grass, %d crop and %d decorative layers. Dirt index %s",
         #w.grass,#w.crops,#w.deco,tostring(w.dirt)))
-    return #w.grass+#w.crops>0
+    local names={}
+    for _,layer in ipairs(w.deco) do names[#names+1]=layer.key:sub(2) end
+    table.sort(names)
+    if #names>0 then print("[DTD] Registered ground cover: "..table.concat(names,", ")) end
+    return #w.grass+#w.crops+#w.deco>0
 end
 
 function T:height(x,z)
@@ -70,24 +92,40 @@ function T:surface(x,z)
     local y=self:height(x,z)
     local on,_,ground=FSDensityMapUtil.getFieldDataAtWorldPosition(x,y,z)
     if on==true or (type(on)=="number" and on>0) then return tonumber(ground) end
-    if on==nil or not getTerrainAttributesAtWorldPos then return nil end
-    local _,_,_,depth=getTerrainAttributesAtWorldPos(self.world.root,x,y,z,true,true,true,true,false)
-    if depth and depth>.01 then return -1,ground end
+    if on==nil then return end
+    if not getTerrainAttributesAtWorldPos then return -1,T.plantsOnly end
+    local _,_,_,softness,material=getTerrainAttributesAtWorldPos(self.world.root,x,y,z,true,true,true,true,false)
+    -- Standard FS25 materials: dirt, grass, sand and leaves can be firm.
+    -- Paving or unclassified hard ground can still carry editable vegetation.
+    local natural=material==1 or material==2 or material==3 or material==5
+    if not T.finite(softness) or softness<0 or softness>1 or material==7
+            or (softness<=.01 and not natural) then return -1,T.plantsOnly end
+    return -1,math.floor(softness*1000+.5)
 end
 
 local corners={{.03,.03},{.47,.03},{.03,.47},{.47,.47}}
-function T:ground(i,j)
+function T:ground(i,j,checkBrush)
     local x,z=i*.5,j*.5
-    local g,terrain=self:surface(x+.25,z+.25)
+    local g,softness=self:surface(x+.25,z+.25)
     if not g then return end
     if FSDensityMapUtil.getFieldDensity then
         local _,area,total=FSDensityMapUtil.getFieldDensity(x,z,x+.5,z,x,z+.5)
         if not total or total<=0 or area~=(g==-1 and 0 or total) then return end
     end
     for _,p in ipairs(corners) do
-        if self:surface(x+p[1],z+p[2])~=g then return end
+        local neighbor,value=self:surface(x+p[1],z+p[2])
+        if neighbor~=g then return end
+        if value==T.plantsOnly then softness=T.plantsOnly end
     end
-    return g,terrain
+    -- Include the brush footprint when starting a path and before writes.
+    if checkBrush and g==-1 then
+        for _,p in ipairs(T.brushOffsets) do
+            local neighbor,value=self:surface(x+p[1],z+p[2])
+            if neighbor~=g then return end
+            if value==T.plantsOnly then softness=T.plantsOnly end
+        end
+    end
+    return g,softness
 end
 
 -- Part 0 denotes a whole cell. Parts 1..4 allow mixed density at grass edges.
@@ -133,7 +171,7 @@ local function present(list,c)
 end
 
 function T:classify(i,j,old,allowCrop)
-    local g=self:ground(i,j)
+    local g,softness=self:ground(i,j,not old or old.kind~="wild")
     -- Native tire tracks still render on fields. Reject protected traffic
     -- before any planted grass or crop counters, timers or patches change.
     if not g or (g~=-1 and not allowCrop) then return end
@@ -143,10 +181,13 @@ function T:classify(i,j,old,allowCrop)
     if unknown then return end
     if g==-1 then
         if r and not r.grass then return end
-        if not r and not (old and old.kind=="wild") and present(w.crops,c) then return end
-        -- The ground and field checks already established a soft surface.
-        -- Landscaping can leave this ground without a grass tag or foliage.
-        return g,"wild",""
+        if not r and not (old and old.kind=="wild") then
+            -- Bare pavement needs no counters or soil history. Actual plants
+            -- remain eligible even when the surrounding terrain cannot wear.
+            if softness==T.plantsOnly and not present(w.grass,c) and not present(w.deco,c) then return end
+            if present(w.crops,c) then return end
+        end
+        return g,"wild","",false,softness
     end
     if not r then
         r=present(w.grass,c)

@@ -6,7 +6,7 @@
 
 Take the same shortcut from the barn to the pasture every day and you’ll start to see two worn tracks in the grass. Keep driving that route and the grass gives way to dirt. When traffic stops, the dirt fades one stage each month until the grass returns.
 
-Players and AI workers can make paths through wild grass and across bare soft ground. Painting a new texture resets wear in that area. AI wheels leave field crops and planted grass intact. When you drive, repeated passes can damage crops if FS25 allows crop destruction.
+Players and AI workers can make paths through wild grass, forest plants and bare soil. Softer ground shows deeper tire marks and wears faster. Painting a new texture resets wear in that area. AI wheels leave field crops and planted grass intact. When you drive, repeated passes can damage crops if FS25 allows crop destruction.
 
 Wear and recovery are automatic.
 

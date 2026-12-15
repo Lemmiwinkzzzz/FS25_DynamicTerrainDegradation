@@ -71,6 +71,14 @@ function T:readData(xml)
         local c={i=v[1],j=v[2],ground=v[3],n=v[4],paint=v[5],days=v[6],months=v[7],
             kind=kind,fruit=getXMLString(xml,key.."#plant") or "",patches={}}
         if format==6 then
+            if kind=="wild" then
+                -- Older paths retain their original schedule until recovery.
+                c.softness=getXMLInt(xml,key.."#softness") or T.neutral
+                local extra=getXMLInt(xml,key.."#extraPasses") or 0
+                if not validInt(c.softness,T.plantsOnly,1000) or not validInt(extra,0,15)
+                    or (extra>0 and c.n~=25) or (c.softness==T.plantsOnly and c.paint>0) then return false end
+                c.n=c.n+extra
+            end
             c.original=getXMLString(xml,key.."#original")
             c.lastPaint=getXMLString(xml,key.."#lastPaint")
             c.unconfirmed=getXMLString(xml,key.."#unconfirmed")
@@ -95,8 +103,8 @@ function T:readData(xml)
         self:insert(c)
         -- Early marks use the original count. At four passes a zero strength
         -- can also mean recovery has already cleared the visible tracks.
-        if v[8]>0 or (kind=="wild" and c.n<4) then
-            self.marks[T.id(c.i,c.j)]=T.treadPasses(c.n)
+        if c.softness~=T.plantsOnly and (v[8]>0 or (kind=="wild" and c.n<4)) then
+            self.marks[T.id(c.i,c.j)]=T.treadPasses(c.n,c.softness)
         end
     end
     return true
@@ -121,11 +129,11 @@ function T:loadHistory()
     return ok
 end
 
--- Keep the original 0..15 strength field for older builds. The exact pass
--- count already lives in field four of the same record.
+-- Keep the original count and strength ranges for older format 6 readers.
+-- Firm ground can take up to 15 additional passes beyond the old cap.
 local function savedStrength(passes)
     if not passes or passes<4 then return 0 end
-    return 1+math.floor(14*(passes-4)/16)
+    return math.min(15,1+math.floor(14*(passes-4)/16))
 end
 
 function T:save()
@@ -154,7 +162,9 @@ function T:save()
             setXMLInt(xml,key.."#legacyPaint",1)
         end
         if c.fruit~="" then setXMLString(xml,key.."#plant",c.fruit) end
-        setXMLString(xml,key.."#data",table.concat({c.i,c.j,c.ground,c.n,c.paint,c.days,c.months,
+        if c.softness and c.softness~=T.neutral then setXMLInt(xml,key.."#softness",c.softness) end
+        if c.n>25 then setXMLInt(xml,key.."#extraPasses",c.n-25) end
+        setXMLString(xml,key.."#data",table.concat({c.i,c.j,c.ground,math.min(25,c.n),c.paint,c.days,c.months,
             savedStrength(self.marks[T.id(c.i,c.j)]),#c.patches}," "))
         for j,p in ipairs(c.patches) do
             local base=key..".change("..(j-1)..")"
