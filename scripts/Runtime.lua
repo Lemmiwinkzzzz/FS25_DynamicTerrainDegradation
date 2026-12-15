@@ -30,16 +30,18 @@ local function render(vehicle,original,node,allowed,...)
     if allowed and T.active and node.linkNode and wheel
         and groundContact(wheel.physics) and wheel.physics.getGroundAttributes then
         local x,_,z=getWorldTranslation(node.linkNode)
-        local strength=T.marks[T.id(math.floor(x*2),math.floor(z*2))]
+        local k=T.id(math.floor(x*2),math.floor(z*2))
+        local strength=T.marks[k]
         if strength then
+            local r,g,b=T:treadColor(k,x,z)
             local physics=wheel.physics
             local sample=setmetatable({}, {__index=physics})
             function sample:getGroundAttributes()
                 local red,green,blue,depth,material,dirt=physics:getGroundAttributes()
-                -- FS25 colorBlendWithTerrain = 0 selects the full terrain color.
-                -- Keep the wheel RGB and the released depth and opacity inputs.
-                return red,green,blue,math.max(depth or 0,.02+strength*.003),
-                    material,math.max(dirt or 0,.55+strength*.025),0
+                -- 1 uses the specified track RGB. 0 retains terrain color
+                -- when no verified soil blend is available at this point.
+                return r or red,g or green,b or blue,math.max(depth or 0,.02+strength*.003),
+                    material,math.max(dirt or 0,.55+strength*.025),r and 1 or 0
             end
             local view=setmetatable({physics=sample},{__index=wheel})
             node=setmetatable({wheel=view},{__index=node,__newindex=node})

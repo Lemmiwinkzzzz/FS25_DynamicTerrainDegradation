@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.9"}
+DTD = {version = "0.2.0.10"}
 local T = DTD
 -- Pass counts and paint strengths for half-metre cells.
 local stages = {
@@ -8,6 +8,7 @@ local stages = {
     {passes=15,paint=72},
     {passes=20,paint=112}
 }
+T.firstPaint=stages[2].paint
 local WEAR_PASSES, ESTABLISHED = stages[1].passes, stages[#stages].passes
 
 function T.id(i,j)
@@ -25,6 +26,7 @@ end
 
 function T:reset()
     self.cells,self.order,self.marks = {},{},{}
+    self.palette,self.remoteColors=nil,{}
     self.routes=setmetatable({},{__mode="k"})
     self.cool=setmetatable({},{__mode="k"})
     self.expire={}
@@ -183,7 +185,8 @@ end
 -- Erase only the recovered half-metre square. A zero strength by itself
 -- stops enhancing new marks but cannot remove a segment already drawn.
 function T:eraseTracks(i,j)
-    self.marks[T.id(i,j)]=nil
+    local k=T.id(i,j)
+    self.marks[k],self.remoteColors[k]=nil,nil
     if self:ground(i,j)~=-1 then return end
     local x,z=i*.5,j*.5
     local erase=FSDensityMapUtil.eraseTireTrack

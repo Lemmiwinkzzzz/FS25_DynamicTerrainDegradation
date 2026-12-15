@@ -170,9 +170,28 @@ local function machine(host,storage,terrain)
     end
     env.print=function() end
     if host then env.g_server={broadcastEvent=function() end} end
+    if terrain and terrain.scene then
+        env.sceneReads=0
+        env.BaseMission={loadMap=function(_,name) return name end}
+        env.XMLFile={load=function(_,file)
+            assert(file=="map.i3d")
+            env.sceneReads=env.sceneReads+1
+            local root="i3D.Scene.TerrainTransformGroup.Layers"
+            local schema=root..".LayerAttributes.LayerAttribute(0)"
+            local data={[schema.."#name"]="color",[schema.."#type"]=terrain.sceneType or "float_linearRGB"}
+            for i,layer in ipairs(terrain.scene) do
+                local key=root..".Layer("..(i-1)..")"
+                data[key],data[key.."#name"],data[key.."#attributes"]=true,layer[1],layer[2]
+            end
+            return {hasProperty=function(_,key) return data[key]~=nil end,
+                getString=function(_,key) return data[key] end,
+                delete=function() env.sceneClosed=true end}
+        end}
+    end
     local file=assert(io.open("modDesc.xml"))
     local desc=file:read("*a"); file:close()
     for path in desc:gmatch('<sourceFile filename="([^"]+)"') do assert(loadfile(path,"t",env))() end
+    if terrain and terrain.scene then assert(env.BaseMission.loadMap(env.g_currentMission,"map.i3d")=="map.i3d") end
     local T=env.listener
     T:loadMap()
     T:update(1)
@@ -1225,6 +1244,101 @@ do
             check(matches(prepare(machine(true,saved)),.25,.65,.01),"no tread effect on reload after track removal")
         end
     end
+end
+
+-- Simulate an I3D scene with different XML and runtime layer order.
+do
+    local terrain={
+        names={"darkClay01","terreRouge","prairie","terreBrune","gravel","SOL"},
+        mappings={dirt={layerName="SOL"},dirt2={layerName="terreBrune"}},children={1,0},
+        scene={{"prairie","0 1 0 1 2 8"},{"terreBrune","0.2 0.1 0.05 1 1 6"},
+            {"darkClay01","0.4 0.3 0.2 1 1 6"},{"terreRouge","0.6 0.2 0.1 1 1 6"}}
+    }
+    local saved={}
+    local sim,visitor=machine(true,saved,terrain),machine(false,{},terrain)
+    local t=sim.t
+    local function connect(m)
+        stream(m.env)
+        return function(_,e)
+            local s={}
+            e:writeStream(s,client)
+            m.env.DTDFrameEvent.emptyNew():readStream(s,server)
+            assert(#s==0)
+        end
+    end
+    stream(sim.env)
+    t.net.peers[client]={}
+    sim.env.g_server.broadcastEvent=connect(visitor)
+    local key=t.id(-1,-1)
+    local original={{[2]=191,[3]=64},{[2]=127,[0]=32,[3]=96},{[2]=255},{[2]=243,[3]=12}}
+    sim.land(-1,-1).layers=clone(original)
+    visitor.land(-1,-1).layers=clone(original)
+    local wd=worker(sim,-1,-1,false)
+    local function view(m)
+        local w=m.vehicle(true,-.375,-.375)
+        w.vehicle.lastSpeedReal=0
+        m.drive(w,16,true)
+        return w
+    end
+    local a,b=view(sim),view(visitor)
+    local function sample(w,x,z,r,g,b,blend)
+        local node=w.wheel.repr
+        node.x,node.z=x,z
+        local cr,cg,cb,_,_,_,mix=w.vehicle:updateTireTrackNode({wheel=w.wheel,linkNode=node},true)
+        return math.abs(cr-r)<.0005 and math.abs(cg-g)<.0005 and math.abs(cb-b)<.0005 and mix==blend
+    end
+    local function correct(w)
+        -- A 72-unit stroke splits its 54 local units into 14 and 40.
+        local clay=t.cells[key].paint==72 and 14/72 or 3/16
+        -- Brown, mixed clay/brown, pure grass and below-threshold soil.
+        return sample(w,-.375,-.375,.3,.125,.0625,1)
+            and sample(w,-.375,-.125,.3+.2*clay,.125+.2*clay,.0625+.15*clay,1)
+            and sample(w,-.125,-.375,.6,.2,.1,1)
+            and sample(w,-.125,-.125,.6,.2,.1,1)
+    end
+    travel(sim,wd,3,false)
+    check(sample(a,-.375,-.375,1,1,1,.1) and sample(b,-.375,-.375,1,1,1,.1),
+        "unworn terrain keeps the game color")
+    for _,n in ipairs({4,10,15,20}) do
+        travel(sim,wd,n-t.cells[key].n,false)
+        check(correct(a) and correct(b),"host and guest use local wear colors at all four tire samples on pass "..n)
+        if n==4 then check(sim.env.writes==0,"early tire colors require no dirt stroke") end
+    end
+    check(sim.env.sceneReads==1 and sim.env.sceneClosed and visitor.env.sceneReads==0,
+        "only the host opens and closes the map scene once")
+    local late=machine(false,{},terrain)
+    local peer={getIsServer=client.getIsServer,sendEvent=connect(late)}
+    sim.env.DTDJoinEvent.emptyNew():run(peer); t:network(100)
+    check(correct(view(late)),"late join receives all four local tread colors")
+    assert(t:save())
+    local loaded=machine(true,saved,terrain)
+    check(correct(view(loaded)),"load derives color from original samples without storing extra color data")
+    for month=1,3 do
+        t.months=month; t:maintenance(); t:network(100)
+        if month<3 then check(correct(a) and correct(b),"recovery retains soil colors at month "..month) end
+    end
+    check(not visitor.t.remoteColors[key] and sample(a,-.375,-.375,1,1,1,.1) and sample(b,-.375,-.375,1,1,1,.1),
+        "restoration clears the tread color on both peers")
+    local ground=sim.land(0,0)
+    travel(sim,worker(sim,0,0,false),4,false)
+    check(#visitor.t.remoteColors[0]==1 and sample(b,.125,.125,.6,.2,.1,1),
+        "uniform cell sends a single map dirt color")
+    ground.layers[1]={[3]=255}
+    t:advance(2500); t:maintenance();t:network(100)
+    check(not visitor.t.remoteColors[0] and sample(b,.125,.125,1,1,1,.1),"repainting discards the cached tread color")
+    local broken=clone(terrain)
+    broken.scene[2][2]="invalid"
+    local partial=machine(true,{},broken)
+    partial.land(-1,-1).layers=clone(original)
+    travel(partial,worker(partial,-1,-1,false),10,false)
+    local v=view(partial)
+    check(sample(v,-.375,-.375,1,1,1,0) and sample(v,-.125,-.375,.6,.2,.1,1),
+        "missing soil RGB falls back to terrain only at affected samples")
+    broken.sceneType="float"
+    local unknown=machine(true,{},broken)
+    travel(unknown,worker(unknown,0,0,false),10,false)
+    check(unknown.env.sceneClosed and unknown.land(0,0).paint==32 and sample(view(unknown),.125,.125,1,1,1,0),
+        "unsupported scene schema retains terrain blending and normal wear")
 end
 
 local traffic=machine(true,{})

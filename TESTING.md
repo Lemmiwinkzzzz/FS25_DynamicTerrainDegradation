@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.9
+# Player-hosted tests for 0.2.0.10
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -34,11 +34,11 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 
 ## Tire mark color
 
-1. Use separate copies of one save to compare v0.2.0.6 and v0.2.0.9. Use the same tractor, lighting, camera and path. Enable tire marks on both PCs.
-2. Use a fresh strip of grass. Compare the first three passes. The marks should retain their usual color. From pass four, compare new impressions against the surface between the wheels.
-3. Repeat on a path with light and dark soil. Inspect the tread pattern in sunlight and shade at passes 10 and 20. Check whether the orange tint decreases and the tread remains visible.
-4. Drive across an established path and back onto untouched ground. Check that the color change stays on the worn path. Compare host and guest views. Repeat with AI traffic.
-5. Load a save with an existing path. Check new marks separately from older marks. Confirm that the original ground texture and tire mark removal still occur together during recovery.
+1. Compare v0.2.0.9 and v0.2.0.10 on separate copies of one save. Use the same tractor, lighting, camera and path. Enable tire marks and use the same ZIP on both PCs for each session.
+2. Check the host log for `[DTD] Tread colors loaded` and the selected base layer. Record any `[DTD] No map dirt color` warning.
+3. Start on a fresh strip of grass. The first three passes should keep their usual color. Inspect new marks from pass four through nine. Where the map supplies a dirt color, check for a soil tint before the ground changes.
+4. Cross a boundary between light and dark natural soil. Compare the tread and exposed soil at 10, 15 and 20 passes. Check for an orange or green cast, abrupt changes and loss of tread detail. Repeat with AI traffic.
+5. Have a guest reconnect. Compare new impressions at the same location. Save, reload and test again. Repaint part of the path and verify that old colors do not return on the replacement surface.
 
 ## Tire mark removal
 
