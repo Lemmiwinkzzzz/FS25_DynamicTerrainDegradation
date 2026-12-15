@@ -7,13 +7,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.11 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.12 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-Back up the save before upgrading. The host loads the existing pass counts, vegetation changes and dirt stages. The same wear rules apply across the map. The next save discards old settings and area exclusions. Version 0.2.0.11 uses the texture records introduced in 0.2.0.3. Restore the backup if you return to an older save format.
+Back up the save before upgrading. The host loads the existing pass counts, vegetation changes and dirt stages. The same wear rules apply across the map. The next save discards old settings and area exclusions. Version 0.2.0.12 uses the texture records introduced in 0.2.0.3. Restore the backup if you return to an older save format.
 
 Versions before 0.2.0.3 did not record the original texture. For paths from those versions, the mod lets vegetation recover and leaves the old texture in place. Use a backup from before the damage if you need the exact original surface.
 
@@ -35,7 +35,15 @@ On the first pass, the host records the terrain layers at four points in each ha
 
 ### Tire marks
 
-From the first pass on eligible soft ground outside fields, the mod selects 100% terrain color for new tire marks. FS25 controls opacity and can suppress a mark entirely. Check new impressions as dirt appears. Whether older impressions change color when the terrain changes still needs an in-game test.
+From the first pass on eligible soft ground outside fields, new tire marks use **80% terrain color and 20% soil color**. FS25 controls opacity and can suppress a mark entirely.
+
+The mod uses the soil mixture for the first dirt stage before paint appears. From pass ten it uses the mixture for the current paint stage. The tint comes from the color attributes of those layers in the map file. The visible texture can differ from its assigned color.
+
+- With local soil, the usual mix is 80% terrain, 15% local soil and 5% map dirt.
+- If local soil is absent or its color is unavailable, map dirt supplies the full 20% tint.
+- If the map dirt color is also unavailable, the standard FS25 wheel color supplies the 20% tint.
+
+These percentages control the color of new impressions. Existing marks may still be visible. Check changes to old marks in the game.
 
 Repeated traffic reduces the visual depth of new impressions. The mod uses these values for the FS25 tire track renderer and interpolates between the listed passes. The values have no physical units. They do not change vehicle handling or soil height.
 
@@ -49,7 +57,7 @@ Repeated traffic reduces the visual depth of new impressions. The mod uses these
 | 15 | 0.020 |
 | 20 and later | 0.012 |
 
-The host sends the pass count for each tracked square, up to 20. Before a guest receives the first count, a moving tire can use the first-pass depth on suitable ground. Only the host records wear. The mod no longer reads color attributes from the map file or sends RGB values to guests.
+Each PC reads the map palette once for impressions drawn before the first host update. The host records wear and sends the pass count (up to 20) and the selected color to each guest. A square with different soil mixtures can have up to four colors. The host recalculates these colors from the original texture records after loading a save.
 
 ### Landscaping
 
@@ -112,4 +120,4 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.11`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.12`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.

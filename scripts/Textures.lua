@@ -85,6 +85,73 @@ local function mapSoils(w)
     end
 end
 
+-- Each peer reads the map palette once for the first impression. The host
+-- supplies the colors for counted passes, including the late join snapshot.
+-- Keep the path on the mission. The map listener can run after loadMap.
+if BaseMission and BaseMission.loadMap then
+    BaseMission.loadMap=Utils.overwrittenFunction(BaseMission.loadMap,function(mission,original,filename,...)
+        mission.dtdSceneFilename=filename
+        return original(mission,filename,...)
+    end)
+end
+
+local function layerPalette(xml)
+    local root="i3D.Scene.TerrainTransformGroup.Layers"
+    local schema=root..".LayerAttributes.LayerAttribute(0)"
+    -- Only interpret the first three attributes if their layout is explicit.
+    if xml:getString(schema.."#name")~="color" or xml:getString(schema.."#type")~="float_linearRGB" then
+        return nil
+    end
+    local palette={}
+    local index=0
+    while true do
+        local path=root..".Layer("..index..")"
+        if not xml:hasProperty(path) then break end
+        local name=xml:getString(path.."#name")
+        local data=xml:getString(path.."#attributes")
+        if name and data then
+            local r,g,b=data:match("^%s*(%S+)%s+(%S+)%s+(%S+)")
+            r,g,b=tonumber(r),tonumber(g),tonumber(b)
+            if r and g and b and r>=0 and r<=1 and g>=0 and g<=1 and b>=0 and b<=1 then
+                palette[name:lower()]={r,g,b}
+            end
+        end
+        index=index+1
+    end
+    return palette
+end
+
+local function loadColors(self,w)
+    if not w.dirt then return end
+    if not self.palette then
+        local file=g_currentMission.dtdSceneFilename
+        local colors
+        if type(file)=="string" and file~="" and XMLFile and XMLFile.load then
+            local opened,xml=pcall(XMLFile.load,"DTDMapColors",file)
+            if opened and xml then
+                local ok,result=pcall(layerPalette,xml)
+                xml:delete()
+                if ok then colors=result end
+            end
+        end
+        self.palette=colors or {}
+    end
+    local count=0
+    w.colors={}
+    for id in pairs(w.soils) do
+        local color=self.palette[w.layerNames[id+1]:lower()]
+        if color then
+            w.colors[id]=color
+            count=count+1
+        end
+    end
+    if w.colors[w.dirt] then
+        print(string.format("[DTD] Tread colors loaded for %d soil layers. Base %s.",count,w.layerNames[w.dirt+1]))
+    else
+        print("[DTD] No map dirt RGB. FS25 wheel color supplies the 20% tint.")
+    end
+end
+
 function T:mapTextures(w)
     w.layers,w.layerNames,w.paintable={},{},{}
     w.groups,w.byLayerName,w.soils,w.dirt={},{},{},nil
@@ -102,6 +169,7 @@ function T:mapTextures(w)
         end
     end
     mapSoils(w)
+    loadColors(self,w)
     if w.dirt then
         print(string.format("[DTD] Map dirt %s (layer %d), %d readable layer candidates",w.layerNames[w.dirt+1],w.dirt,#w.layers))
     else
@@ -152,11 +220,11 @@ local function position(self,c,i)
     return x,self:height(x,z),z
 end
 
-local function read(self,c)
+local function read(self,c,only)
     local w=self.world
     if not getTerrainLayerAtWorldPos then return nil,"missing layer reader" end
     local samples={}
-    for i=1,4 do
+    for i=only or 1,only or 4 do
         local x,y,z=position(self,c,i)
         local row,total,maxWeight,missing={},0,0,nil
         for _,id in ipairs(w.layers) do
@@ -211,6 +279,81 @@ local function wearWeights(w,row,total,amount)
         end
     end
     return weights
+end
+
+-- A uniform cell needs one packed Int32. A missing map color uses the
+-- native wheel RGB (-1). A field without a soil selection keeps blend zero.
+local SOIL_BLEND=.20
+T.nativeTint=-1
+local function channel(value)
+    return math.min(1023,math.floor(value*1023+.5))
+end
+
+local function packColor(r,g,b)
+    return channel(r)*1048576+channel(g)*1024+channel(b)
+end
+
+local function dirtColor(w)
+    local rgb=w.colors and w.colors[w.dirt]
+    if not rgb then return T.nativeTint end
+    return packColor(rgb[1],rgb[2],rgb[3])
+end
+
+local function sampleColor(w,row,paint)
+    if not row then return dirtColor(w) end
+    local total=sum(row)
+    local amount=math.min(total,paint)
+    local r,g,b=0,0,0
+    -- Use the same layer allocation and rounding as the actual paint stroke.
+    for id,weight in pairs(wearWeights(w,row,total,amount)) do
+        if weight>0 then
+            local rgb=w.colors[id]
+            if not rgb then return dirtColor(w) end
+            r,g,b=r+rgb[1]*weight,g+rgb[2]*weight,b+rgb[3]*weight
+        end
+    end
+    return packColor(r/amount,g/amount,b/amount)
+end
+
+function T:treadColors(k)
+    if not self.host then return self.remoteColors[k] end
+    local w,c=self.world,self.cells[k]
+    if not c or c.kind~="wild" then return end
+    if not w.colors or not w.colors[w.dirt] or not c.original then return dirtColor(w) end
+    local paint=c.paint>0 and c.paint or self.firstPaint
+    if c.tintPaint~=paint or c.tintPalette~=w.colors then
+        local original=unpackSamples(w,c.original)
+        if not original then return dirtColor(w) end
+        local colors={}
+        for i,row in ipairs(original) do colors[i]=sampleColor(w,row,paint) end
+        if colors[1]==colors[2] and colors[1]==colors[3] and colors[1]==colors[4] then
+            colors=colors[1]
+        end
+        c.tintColors,c.tintPaint,c.tintPalette=colors,paint,w.colors
+    end
+    return c.tintColors
+end
+
+function T:treadColor(k,x,z,preview)
+    -- Same x-major order as offsets, including negative world coordinates.
+    local index=1+2*(math.floor(x*4)%2)+math.floor(z*4)%2
+    local color
+    if preview then
+        local w=self.world
+        if preview.index~=index then
+            -- Read only the sample under the tire before host confirmation.
+            local rows=w.colors and w.colors[w.dirt] and read(self,preview,index)
+            preview.color=sampleColor(w,rows and rows[index],self.firstPaint)
+            preview.index=index
+        end
+        color=preview.color
+    else
+        local colors=self:treadColors(k)
+        color=type(colors)=="table" and colors[index] or colors
+    end
+    if color==nil then return nil,nil,nil,0 end
+    if color==T.nativeTint then return nil,nil,nil,SOIL_BLEND end
+    return math.floor(color/1048576)/1023,math.floor(color/1024)%1024/1023,color%1024/1023,SOIL_BLEND
 end
 
 -- Derive every stage from the untouched surface, including natural dirt.

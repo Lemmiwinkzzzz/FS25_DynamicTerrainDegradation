@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.11
+# Player-hosted tests for 0.2.0.12
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -34,12 +34,12 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 
 ## First-pass tire marks
 
-1. Use separate copies of the same save for v0.2.0.10 and v0.2.0.11. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
-2. Drive once across fresh grass and onto bare soft soil. Compare the first impressions on both PCs. Repeat with a guest driving, then with an AI worker. Check for an orange tint at the start or across the surface boundary.
+1. Use separate copies of the same save for v0.2.0.11 and v0.2.0.12. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
+2. Drive once across fresh grass and onto bare soft soil. Compare the first impressions on both PCs. Repeat with a guest driving, then with an AI worker. Look for a subtle soil tint from the first pass. Report any strong orange cast or sudden color changes. Check each log for `[DTD] Tread colors loaded` or `[DTD] No map dirt RGB`.
 3. Compare separate strips after 1, 2, 3, 4, 10, 15 and 20 passes. Use low side lighting to inspect the tread relief. New impressions should become shallower. Overlapping marks can affect visibility. FS25 controls opacity and can leave no visible mark.
 4. Check whether new impressions follow the soil as dirt appears. Record separately whether old marks change color. Repeat on a custom map and after a guest reconnects. Check that roads and crop fields retain their usual tire marks.
 5. Leave a strip with only one pass idle for one month. Confirm that the marks clear without changes to the plants or texture. Repaint another strip, then drive over it again. Check for first-pass depth on the new soft surface.
-6. Compare frame rate and network delay with the previous build while several vehicles cross fresh grass. The host now sends counts for the first three passes. Check both logs for errors.
+6. Compare frame rate and network delay with the previous build while several vehicles cross fresh grass. The host now sends color data with tread counts. Check both logs for errors.
 
 ## Tire mark removal
 

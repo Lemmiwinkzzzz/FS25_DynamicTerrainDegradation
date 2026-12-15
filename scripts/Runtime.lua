@@ -39,9 +39,10 @@ local function preview(vehicle,wheel,i,j,k)
     if entry.key~=k or now>=entry.expires then
         local _,kind=T:classify(i,j,nil,false)
         entry.key,entry.expires=k,now+250
+        entry.i,entry.j,entry.index=i,j,nil
         entry.depth=kind=="wild" and T.treadDepth[1] or nil
     end
-    return entry.depth
+    return entry.depth,entry
 end
 
 local function render(vehicle,original,node,allowed,...)
@@ -51,15 +52,17 @@ local function render(vehicle,original,node,allowed,...)
         local x,_,z=getWorldTranslation(node.linkNode)
         local i,j=math.floor(x*2),math.floor(z*2)
         local k=T.id(i,j)
-        local depth=T.treadDepth[T.marks[k]] or preview(vehicle,wheel,i,j,k)
+        local depth,entry=T.treadDepth[T.marks[k]],nil
+        if not depth then depth,entry=preview(vehicle,wheel,i,j,k) end
         if depth then
+            local r,g,b,blend=T:treadColor(k,x,z,entry)
             local physics=wheel.physics
             local sample=setmetatable({}, {__index=physics})
             function sample:getGroundAttributes()
                 local red,green,blue,_,material,alpha=physics:getGroundAttributes()
-                -- Blend zero selects 100% terrain. Leave FS25 alpha intact,
-                -- including zero, which suppresses the track entirely.
-                return red,green,blue,depth,material,alpha,0
+                -- FS25 controls opacity, including zero. The blend controls
+                -- only the contribution of the supplied RGB to the tread.
+                return r or red,g or green,b or blue,depth,material,alpha,blend
             end
             local view=setmetatable({physics=sample},{__index=wheel})
             node=setmetatable({wheel=view},{__index=node,__newindex=node})
