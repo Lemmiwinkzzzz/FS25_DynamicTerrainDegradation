@@ -57,14 +57,6 @@ function DTDFrameEvent:writeStream(s,connection)
             streamWriteString(s,v.texture)
         elseif v.kind==1 then
             streamWriteUIntN(s,v.value,8)
-            if v.value>0 then
-                local colors=T:treadColors(T.id(v.i,v.j))
-                streamWriteBool(s,colors~=nil)
-                if colors then
-                    streamWriteBool(s,#colors==4)
-                    for _,color in ipairs(colors) do streamWriteInt32(s,color) end
-                end
-            end
         end
     end
 end
@@ -91,11 +83,6 @@ function DTDFrameEvent:readStream(s,connection)
             v.texture=streamReadString(s)
         elseif v.kind==1 then
             v.value=streamReadUIntN(s,8)
-            if v.value>0 and streamReadBool(s) then
-                local count=streamReadBool(s) and 4 or 1
-                v.colors={}
-                for i=1,count do v.colors[i]=streamReadInt32(s) end
-            end
         end
         self.items[n]=v
     end
@@ -110,9 +97,7 @@ function DTDFrameEvent:run(connection)
             -- Live recovery only. Never replay an erase in a join snapshot.
             T:eraseTracks(v.i,v.j)
         elseif v.kind==1 then
-            local k=T.id(v.i,v.j)
-            T.marks[k]=v.value>0 and v.value or nil
-            T.remoteColors[k]=v.colors
+            T.marks[T.id(v.i,v.j)]=v.value>0 and v.value or nil
         elseif v.kind==2 then
             if T:ground(v.i,v.j)==v.ground then T:transition(v,v.patch,v.reverse) end
         elseif v.kind==3 then

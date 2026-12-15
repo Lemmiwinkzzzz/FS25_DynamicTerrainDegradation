@@ -1,15 +1,28 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.10"}
+DTD = {version = "0.2.0.11"}
 local T = DTD
--- Pass counts and paint strengths for half-metre cells.
+-- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
-    {passes=4, paint=0},
-    {passes=10,paint=32},
-    {passes=15,paint=72},
-    {passes=20,paint=112}
+    {passes=4,  paint=0,   depth=.035},
+    {passes=10, paint=32,  depth=.028},
+    {passes=15, paint=72,  depth=.020},
+    {passes=20, paint=112, depth=.012}
 }
-T.firstPaint=stages[2].paint
 local WEAR_PASSES, ESTABLISHED = stages[1].passes, stages[#stages].passes
+
+-- Visual bumpiness, independent of wheel physics. Interpolate once per load.
+T.treadDepth={.045,.043,.040}
+for index=2,#stages do
+    local a,b=stages[index-1],stages[index]
+    for n=a.passes,b.passes do
+        local t=(n-a.passes)/(b.passes-a.passes)
+        T.treadDepth[n]=a.depth+(b.depth-a.depth)*t
+    end
+end
+
+function T.treadPasses(n)
+    return math.min(n,ESTABLISHED)
+end
 
 function T.id(i,j)
     return i * 262144 + j
@@ -26,7 +39,7 @@ end
 
 function T:reset()
     self.cells,self.order,self.marks = {},{},{}
-    self.palette,self.remoteColors=nil,{}
+    self.previews=setmetatable({},{__mode="k"})
     self.routes=setmetatable({},{__mode="k"})
     self.cool=setmetatable({},{__mode="k"})
     self.expire={}
@@ -65,11 +78,12 @@ function T:insert(c)
     self.order[c.slot],self.cells[k]=c,c
 end
 
-function T:mark(c,strength)
+function T:mark(c,passes)
+    local count=T.treadPasses(passes)
     local k = T.id(c.i,c.j)
-    if (self.marks[k] or 0) == strength then return end
-    self.marks[k] = strength>0 and strength or nil
-    self:emit({kind=1,i=c.i,j=c.j,value=strength})
+    if (self.marks[k] or 0) == count then return end
+    self.marks[k] = count>0 and count or nil
+    self:emit({kind=1,i=c.i,j=c.j,value=count})
 end
 
 function T:retire(c)
@@ -104,11 +118,6 @@ local function paintStrength(passes)
         if passes>=stages[i].passes then return stages[i].paint end
     end
     return 0
-end
-
-local function treadStrength(passes)
-    local progress=(passes-WEAR_PASSES)/(ESTABLISHED-WEAR_PASSES)
-    return math.min(15,1+math.floor(14*progress))
 end
 
 function T:pass(i,j,vehicle,allowCrop)
@@ -159,11 +168,13 @@ function T:pass(i,j,vehicle,allowCrop)
     end
     self:clockStamp(c)
     c.n = math.min(25,c.n+1)
-    if c.n < WEAR_PASSES then return end
+    if c.n < WEAR_PASSES then
+        if kind=="wild" then self:mark(c,c.n) end
+        return
+    end
     self:damage(c)
     if kind=="crop" then return end
-    local strength=treadStrength(c.n)
-    if strength>(self.marks[k] or 0) then self:mark(c,strength) end
+    self:mark(c,c.n)
     if kind=="wild" then
         local level = paintStrength(c.n)
         if level>c.paint and not c.legacyPaint then
@@ -185,8 +196,7 @@ end
 -- Erase only the recovered half-metre square. A zero strength by itself
 -- stops enhancing new marks but cannot remove a segment already drawn.
 function T:eraseTracks(i,j)
-    local k=T.id(i,j)
-    self.marks[k],self.remoteColors[k]=nil,nil
+    self.marks[T.id(i,j)]=nil
     if self:ground(i,j)~=-1 then return end
     local x,z=i*.5,j*.5
     local erase=FSDensityMapUtil.eraseTireTrack
@@ -223,7 +233,7 @@ function T:recover(c)
             if target.paint==0 then
                 clearRecoveredTracks(self,c)
             else
-                self:mark(c,treadStrength(c.n))
+                self:mark(c,c.n)
             end
             return
         end

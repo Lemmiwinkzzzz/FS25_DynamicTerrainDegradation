@@ -23,25 +23,43 @@ local function groundContact(physics)
     return physics.hasGroundContact==true
 end
 
--- Forward all native tread calculations, changing only the renderer's sample.
--- No physics attribute on a shared wheel is ever changed.
+-- The renderer can run before wheel sampling or before a guest receives
+-- the host count. Preview only the first impression. Never add local wear.
+local function preview(vehicle,wheel,i,j,k)
+    local root=driver(vehicle)
+    if not root or math.abs(root.lastSpeedReal or vehicle.lastSpeedReal or 0)<=.0002 then return end
+    local entry=T.previews[wheel]
+    if not entry then
+        entry={}
+        T.previews[wheel]=entry
+    end
+    -- Cache per wheel between frames. Expire even in the same cell in case
+    -- landscaping or field work changed the surface while the wheel stopped.
+    local now=T.host and T.tick or T.net.elapsed
+    if entry.key~=k or now>=entry.expires then
+        local _,kind=T:classify(i,j,nil,false)
+        entry.key,entry.expires=k,now+250
+        entry.depth=kind=="wild" and T.treadDepth[1] or nil
+    end
+    return entry.depth
+end
+
 local function render(vehicle,original,node,allowed,...)
     local wheel=node and node.wheel
     if allowed and T.active and node.linkNode and wheel
         and groundContact(wheel.physics) and wheel.physics.getGroundAttributes then
         local x,_,z=getWorldTranslation(node.linkNode)
-        local k=T.id(math.floor(x*2),math.floor(z*2))
-        local strength=T.marks[k]
-        if strength then
-            local r,g,b=T:treadColor(k,x,z)
+        local i,j=math.floor(x*2),math.floor(z*2)
+        local k=T.id(i,j)
+        local depth=T.treadDepth[T.marks[k]] or preview(vehicle,wheel,i,j,k)
+        if depth then
             local physics=wheel.physics
             local sample=setmetatable({}, {__index=physics})
             function sample:getGroundAttributes()
-                local red,green,blue,depth,material,dirt=physics:getGroundAttributes()
-                -- 1 uses the specified track RGB. 0 retains terrain color
-                -- when no verified soil blend is available at this point.
-                return r or red,g or green,b or blue,math.max(depth or 0,.02+strength*.003),
-                    material,math.max(dirt or 0,.55+strength*.025),r and 1 or 0
+                local red,green,blue,_,material,alpha=physics:getGroundAttributes()
+                -- Blend zero selects 100% terrain. Leave FS25 alpha intact,
+                -- including zero, which suppresses the track entirely.
+                return red,green,blue,depth,material,alpha,0
             end
             local view=setmetatable({physics=sample},{__index=wheel})
             node=setmetatable({wheel=view},{__index=node,__newindex=node})
@@ -143,6 +161,13 @@ function T:loadMap()
     self.starting=true
     if not self.hooked then
         self.hooked=true
+        -- Install before the first render where possible. The update hook
+        -- also covers vehicles that already exist when the mod starts.
+        if WheelDestruction.finalize then
+            WheelDestruction.finalize=Utils.appendedFunction(WheelDestruction.finalize,function(wd)
+                track(wd.vehicle)
+            end)
+        end
         WheelDestruction.update=Utils.appendedFunction(WheelDestruction.update,function(wd,dt,allow)
             T:wheel(wd,allow)
         end)

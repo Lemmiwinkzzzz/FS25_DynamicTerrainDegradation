@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.10
+# Player-hosted tests for 0.2.0.11
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -32,13 +32,14 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 4. On a copy of the recovered save, remove only the plants. Compare the ground with the reference image. Check for a residual dirt stripe, lost natural dirt and damage to texture boundaries.
 5. Repeat with a newly painted path. Replace part of it with gravel and cultivate another part. Check that recovery leaves those edits intact. Confirm that the log contains no texture verification warnings.
 
-## Tire mark color
+## First-pass tire marks
 
-1. Compare v0.2.0.9 and v0.2.0.10 on separate copies of one save. Use the same tractor, lighting, camera and path. Enable tire marks and use the same ZIP on both PCs for each session.
-2. Check the host log for `[DTD] Tread colors loaded` and the selected base layer. Record any `[DTD] No map dirt color` warning.
-3. Start on a fresh strip of grass. The first three passes should keep their usual color. Inspect new marks from pass four through nine. Where the map supplies a dirt color, check for a soil tint before the ground changes.
-4. Cross a boundary between light and dark natural soil. Compare the tread and exposed soil at 10, 15 and 20 passes. Check for an orange or green cast, abrupt changes and loss of tread detail. Repeat with AI traffic.
-5. Have a guest reconnect. Compare new impressions at the same location. Save, reload and test again. Repaint part of the path and verify that old colors do not return on the replacement surface.
+1. Use separate copies of the same save for v0.2.0.10 and v0.2.0.11. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
+2. Drive once across fresh grass and onto bare soft soil. Compare the first impressions on both PCs. Repeat with a guest driving, then with an AI worker. Check for an orange tint at the start or across the surface boundary.
+3. Compare separate strips after 1, 2, 3, 4, 10, 15 and 20 passes. Use low side lighting to inspect the tread relief. New impressions should become shallower. Overlapping marks can affect visibility. FS25 controls opacity and can leave no visible mark.
+4. Check whether new impressions follow the soil as dirt appears. Record separately whether old marks change color. Repeat on a custom map and after a guest reconnects. Check that roads and crop fields retain their usual tire marks.
+5. Leave a strip with only one pass idle for one month. Confirm that the marks clear without changes to the plants or texture. Repaint another strip, then drive over it again. Check for first-pass depth on the new soft surface.
+6. Compare frame rate and network delay with the previous build while several vehicles cross fresh grass. The host now sends counts for the first three passes. Check both logs for errors.
 
 ## Tire mark removal
 

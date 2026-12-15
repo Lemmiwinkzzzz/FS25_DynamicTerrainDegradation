@@ -85,72 +85,6 @@ local function mapSoils(w)
     end
 end
 
--- The host reads color metadata once from the same scene the game loads.
--- Keep the path on the mission. The map listener can run after loadMap.
-if BaseMission and BaseMission.loadMap then
-    BaseMission.loadMap=Utils.overwrittenFunction(BaseMission.loadMap,function(mission,original,filename,...)
-        mission.dtdSceneFilename=filename
-        return original(mission,filename,...)
-    end)
-end
-
-local function layerPalette(xml)
-    local root="i3D.Scene.TerrainTransformGroup.Layers"
-    local schema=root..".LayerAttributes.LayerAttribute(0)"
-    -- Only interpret the first three attributes if their layout is explicit.
-    if xml:getString(schema.."#name")~="color" or xml:getString(schema.."#type")~="float_linearRGB" then
-        return nil
-    end
-    local palette={}
-    local index=0
-    while true do
-        local path=root..".Layer("..index..")"
-        if not xml:hasProperty(path) then break end
-        local name=xml:getString(path.."#name")
-        local data=xml:getString(path.."#attributes")
-        if name and data then
-            local r,g,b=data:match("^%s*(%S+)%s+(%S+)%s+(%S+)")
-            r,g,b=tonumber(r),tonumber(g),tonumber(b)
-            if r and g and b and r>=0 and r<=1 and g>=0 and g<=1 and b>=0 and b<=1 then
-                palette[name:lower()]={r,g,b}
-            end
-        end
-        index=index+1
-    end
-    return palette
-end
-
-local function loadColors(self,w)
-    if not self.host or not w.dirt then return end
-    if not self.palette then
-        local file=g_currentMission.dtdSceneFilename
-        local colors
-        if type(file)=="string" and file~="" and XMLFile and XMLFile.load then
-            local opened,xml=pcall(XMLFile.load,"DTDMapColors",file)
-            if opened and xml then
-                local ok,result=pcall(layerPalette,xml)
-                xml:delete()
-                if ok then colors=result end
-            end
-        end
-        self.palette=colors or {}
-    end
-    local count=0
-    w.colors={}
-    for id in pairs(w.soils) do
-        local color=self.palette[w.layerNames[id+1]:lower()]
-        if color then
-            w.colors[id]=color
-            count=count+1
-        end
-    end
-    if w.colors[w.dirt] then
-        print(string.format("[DTD] Tread colors loaded for %d soil layers. Base %s.",count,w.layerNames[w.dirt+1]))
-    else
-        print("[DTD] No map dirt color. Tire marks use terrain color.")
-    end
-end
-
 function T:mapTextures(w)
     w.layers,w.layerNames,w.paintable={},{},{}
     w.groups,w.byLayerName,w.soils,w.dirt={},{},{},nil
@@ -168,7 +102,6 @@ function T:mapTextures(w)
         end
     end
     mapSoils(w)
-    loadColors(self,w)
     if w.dirt then
         print(string.format("[DTD] Map dirt %s (layer %d), %d readable layer candidates",w.layerNames[w.dirt+1],w.dirt,#w.layers))
     else
@@ -278,57 +211,6 @@ local function wearWeights(w,row,total,amount)
         end
     end
     return weights
-end
-
--- Keep 10 bits per linear RGB channel in one positive Int32. A negative
--- value selects the previous terrain blend when any required color is missing.
-local function channel(value)
-    return math.min(1023,math.floor(value*1023+.5))
-end
-
-local function sampleColor(w,row,paint)
-    local total=sum(row)
-    local amount=math.min(total,paint)
-    local r,g,b=0,0,0
-    for id,weight in pairs(wearWeights(w,row,total,amount)) do
-        if weight>0 then
-            local rgb=w.colors[id]
-            if not rgb then return -1 end
-            r,g,b=r+rgb[1]*weight,g+rgb[2]*weight,b+rgb[3]*weight
-        end
-    end
-    return channel(r/amount)*1048576+channel(g/amount)*1024+channel(b/amount)
-end
-
--- Resolve the four original samples once per paint stage. Uniform cells
--- require one color. A guest uses only the results supplied by the host.
-function T:treadColors(k)
-    if not self.host then return self.remoteColors[k] end
-    local w,c=self.world,self.cells[k]
-    if not c or not c.original or not w.colors or not w.colors[w.dirt] then return end
-    local paint=c.paint>0 and c.paint or self.firstPaint
-    if c.tintPaint~=paint or c.tintPalette~=w.colors then
-        local original=unpackSamples(w,c.original)
-        if not original then return end
-        local colors={}
-        for i,row in ipairs(original) do colors[i]=sampleColor(w,row,paint) end
-        if colors[1]==colors[2] and colors[1]==colors[3] and colors[1]==colors[4] then
-            colors={colors[1]}
-        end
-        c.tintColors,c.tintPaint,c.tintPalette=colors,paint,w.colors
-    end
-    return c.tintColors
-end
-
-function T:treadColor(k,x,z)
-    local colors=self:treadColors(k)
-    if not colors then return end
-    -- Same x-major order as offsets, including negative world coordinates.
-    local index=1+2*(math.floor(x*4)%2)+math.floor(z*4)%2
-    local color=colors[index] or colors[1]
-    if color>=0 then
-        return math.floor(color/1048576)/1023,math.floor(color/1024)%1024/1023,color%1024/1023
-    end
 end
 
 -- Derive every stage from the untouched surface, including natural dirt.
