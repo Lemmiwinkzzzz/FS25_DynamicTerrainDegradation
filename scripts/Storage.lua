@@ -40,7 +40,7 @@ local legacyLimits={
 }
 function T:readData(xml)
     local format=getXMLInt(xml,"trails#format")
-    if format==6 or format==7 then
+    if format==6 or format==7 or format==8 then
         -- A numeric layer ID is only safe with the original map layout.
         local names=self.world.layerNames
         if getXMLInt(xml,"trails#layers")~=#names then return false end
@@ -64,18 +64,18 @@ function T:readData(xml)
         local v=tuple(xml,key.."#data",9)
         local kind=getXMLString(xml,key.."#kind")
         if not v or not validInt(v[1],-119999,119999) or not validInt(v[2],-119999,119999)
-            or not validInt(v[3],-1,65535) or not validInt(v[4],(format==7 and kind=="wild") and 0 or 1,25) or not validInt(v[5],0,112)
+            or not validInt(v[3],-1,65535) or not validInt(v[4],(format>=7 and kind=="wild") and 0 or 1,25) or not validInt(v[5],0,112)
             or not validInt(v[8],0,15) or not validInt(v[9],0,1024)
             or (kind~="crop" and kind~="wild" and kind~="grass")
             or (kind=="wild")~=(v[3]==-1) or self.cells[T.id(v[1],v[2])] then return false end
         local c={i=v[1],j=v[2],ground=v[3],n=v[4],paint=v[5],days=v[6],months=v[7],
             kind=kind,fruit=getXMLString(xml,key.."#plant") or "",patches={}}
-        if format==6 or format==7 then
+        if format==6 or format==7 or format==8 then
             if kind=="wild" then
                 -- Older paths retain their original schedule until recovery.
                 c.softness=getXMLInt(xml,key.."#softness") or T.neutral
                 local extra=getXMLInt(xml,key.."#extraPasses") or 0
-                if not validInt(c.softness,T.plantsOnly,1000) or not validInt(extra,0,15)
+                if not validInt(c.softness,T.plantsOnly,1000) or not validInt(extra,0,format==8 and T.maxPasses-25 or 15)
                     or (extra>0 and c.n~=25) or (c.softness==T.plantsOnly and c.paint>0) then return false end
                 c.n=c.n+extra
             end
@@ -88,7 +88,13 @@ function T:readData(xml)
                 if kind~="wild" or c.legacyPaint or not self:validTexture(c.original)
                     or not self:validTexture(c.lastPaint) then return false end
             elseif c.paint>0 and not c.legacyPaint then return false end
-            if kind=="wild" and format==7 then
+            if kind=="wild" and format>=7 then
+                if format==8 then
+                    local due=getXMLString(xml,key.."#plantsUntil")
+                    c.feather=tonumber(due)
+                    if due and (not c.feather or not (math.abs(c.feather)<1e12) or v[9]==0
+                        or not c.original or c.softness==T.plantsOnly) then return false end
+                end
                 local cover=getXMLString(xml,key.."#coverUntil")
                 c.cover=tonumber(cover)
                 if cover and not c.cover then return false end
@@ -166,7 +172,7 @@ function T:loadHistory()
 end
 
 -- Retain the format 6 tuple layout. Format 7 also permits zero direct passes.
--- Firm ground can take up to 15 additional passes beyond the old cap.
+-- Format 8 adds plant recovery dates and permits up to 50 passes.
 local function savedStrength(passes)
     if not passes or passes<4 then return 0 end
     return math.min(15,1+math.floor(14*(passes-4)/16))
@@ -178,7 +184,7 @@ function T:save()
     if not file then return false end
     local xml=createXMLFile("DTDWrite",file,"trails")
     if not xml or xml==0 then return false end
-    setXMLInt(xml,"trails#format",7)
+    setXMLInt(xml,"trails#format",8)
     setXMLInt(xml,"trails#layers",#self.world.layerNames)
     for index,name in ipairs(self.world.layerNames) do
         setXMLString(xml,"trails.layer("..(index-1)..")#name",name)
@@ -200,6 +206,7 @@ function T:save()
         if c.fruit~="" then setXMLString(xml,key.."#plant",c.fruit) end
         if c.softness and c.softness~=T.neutral then setXMLInt(xml,key.."#softness",c.softness) end
         if c.soil then setXMLInt(xml,key.."#soil",c.soil) end
+        if c.feather then setXMLString(xml,key.."#plantsUntil",tostring(c.feather)) end
         if c.cover then setXMLString(xml,key.."#coverUntil",tostring(c.cover)) end
         if c.checkedNeighbors then setXMLInt(xml,key.."#checkedNeighbors",1) end
         if c.n>25 then setXMLInt(xml,key.."#extraPasses",c.n-25) end

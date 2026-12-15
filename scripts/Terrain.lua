@@ -285,13 +285,14 @@ local function adjacent(self,c,r,state)
     end
 end
 
-function T:damage(c)
+function T:damage(c,indirect)
     local w=self.world
     if c.kind=="wild" then
         if present(w.crops,c) then return end
         for _,r in ipairs(w.grass) do damagePart(self,r,c,0) end
         local start=c.checkedNeighbors and #c.patches+1 or 1
         for _,r in ipairs(w.deco) do damagePart(self,r,c,0) end
+        if indirect then return end
         -- Include saved direct patches on the first new pass after upgrade.
         c.checkedNeighbors=true
         local seen={}

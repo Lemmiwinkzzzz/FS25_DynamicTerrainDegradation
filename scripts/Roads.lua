@@ -40,15 +40,48 @@ end
 
 local function extend(self,c,soil,duration)
     local deadline=self.months+duration
-    if c.cover and c.cover>=deadline then return end
+    if c.cover and c.cover>=deadline then return true end
     if not c.slot then self:insert(c) end
     c.soil=c.soil or soil
     local ok=self:paintCell(c,T.light)
     if ok then
         c.cover=deadline
+        return true
     elseif ok==false then
         self:forgetEdit(c)
     elseif not c.unconfirmed and c.n==0 and not c.cover and #c.patches==0 then
+        self:retire(c)
+    end
+end
+
+-- The center starts at 0.5. At 1 the shoulders start at 0.5 as well.
+-- Use each wheel's original softness, including the interval after heavy.
+local function progress(c)
+    local passes=T.profile(c.softness).passes
+    return .5+.5*(c.n-passes[3])/(passes[4]-passes[3])
+end
+
+-- Stable across direction, reloads and Lua number types. Keep products
+-- below 2^53. Each half-metre square keeps the same place in the sequence.
+function T.plantRank(i,j)
+    local prime=16777213
+    local h=(i*7385609+j*1934963+8349271)%prime
+    h=(h*h+317*h+17)%prime
+    return (h*h%prime)/prime
+end
+
+local function clearPlants(self,c,duration)
+    local due=self.months+duration
+    if c.feather and c.feather>self.months+1e-6 then
+        c.feather=math.max(c.feather,due)
+        return
+    end
+    local fresh=not c.slot
+    if fresh then self:insert(c) end
+    self:damage(c,true)
+    if #c.patches>0 then
+        c.feather=due
+    elseif fresh then
         self:retire(c)
     end
 end
@@ -66,18 +99,44 @@ function T:road(root,a,b,ax,az,bx,bz,widthA,widthB)
     dx,dz=dx/length,dz/length
     -- Keep the direction stable if callbacks swap order.
     local soil=T.id(a.i,a.j)<T.id(b.i,b.j) and a.soil or b.soil
-    local seen,center={},{}
+    local amount=math.min(progress(a),progress(b))
+    local seen,center,plants={},{},{}
     local function tileKey(i,j) return T.id(self:tile(i,j)) end
     seen[tileKey(a.i,a.j)],seen[tileKey(b.i,b.j)]=true,true
+    local function position(distance)
+        return math.floor((ax+dx*distance)*2),math.floor((az+dz*distance)*2)
+    end
     local function at(distance)
-        local i,j=math.floor((ax+dx*distance)*2),math.floor((az+dz*distance)*2)
+        local i,j=position(distance)
         local k=tileKey(i,j)
         if seen[k] then return true end
         seen[k]=true
         if (self.cool[root][T.id(i,j)] or 0)>self.tick then return true end
         local c=self:indirect(i,j)
         if not c or not c.original or c.legacyPaint or c.softness==T.plantsOnly then return false end
+        seen[k]=c
         return c
+    end
+    -- A paint vertex may cover multiple plant cells. Only clear plants on
+    -- a confirmed road, and never count a direct contact a second time.
+    local function vegetation(distance,side)
+        local i,j=position(distance)
+        local k=T.id(i,j)
+        if plants[k] or (self.cool[root][k] or 0)>self.tick then return end
+        plants[k]=true
+        local rank=T.plantRank(i,j)
+        if rank>=amount-(side and .5 or 0) then return end
+        local c=seen[tileKey(i,j)]
+        if not c or c==true or c.i~=i or c.j~=j then
+            if self.world.span==1 then return end
+            c=self:indirect(i,j)
+            if not c or not c.original or c.legacyPaint or c.softness==T.plantsOnly
+                or not self:sharedPaint(c,true) then return end
+        elseif c.edited or not c.cover or c.cover<=self.months then
+            return
+        end
+        -- On recovery, heavy becomes medium, leaving the first half clear.
+        clearPlants(self,c,not side and stage==T.heavy and rank<.5 and 2 or 1)
     end
     local steps=math.ceil(length/.25)
     for step=1,steps-1 do
@@ -86,17 +145,22 @@ function T:road(root,a,b,ax,az,bx,bz,widthA,widthB)
         if c~=true then center[#center+1]=c end
     end
     for _,c in ipairs(center) do extend(self,c,soil,stage==T.heavy and 2 or 1) end
+    for step=1,steps-1 do vegetation(length*step/steps,false) end
     if stage==T.heavy then
         local function shoulder(x,z,dir,width)
             local edge=math.max(0,width*.5-.25)
             local i,j=self:tile(math.floor((x+dir*dx*edge)*2),math.floor((z+dir*dz*edge)*2))
             -- Step one native paint position outwards from the outer band.
             local stride=self.world.span*.5
-            local d=edge+stride/math.max(math.abs(dx),math.abs(dz))
+            local step=stride/math.max(math.abs(dx),math.abs(dz))
+            local d=edge+step
             local u,v=self:tile(math.floor((x+dir*dx*d)*2),math.floor((z+dir*dz*d)*2))
             if u==i and v==j then return end
-            local c=at(dir<0 and -d or length+d)
-            if c and c~=true then extend(self,c,soil,1) end
+            local distance=dir<0 and -d or length+d
+            local c=at(distance)
+            if not c or (c~=true and not extend(self,c,soil,1)) then return end
+            vegetation(distance,true)
+            if self.world.span==2 then vegetation(distance-dir*step*.5,true) end
         end
         shoulder(ax,az,-1,widthA)
         shoulder(bx,bz,1,widthB)

@@ -7,15 +7,15 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.14 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.15 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before upgrading.** Version 0.2.0.14 writes history format 7 when the host saves. To return to an older build, restore the backup. Keep only one copy of the mod in the mods folder.
+**Back up the save before upgrading.** Version 0.2.0.15 writes history format 8 when the host saves. To return to an older build, restore the backup. Keep only one copy of the mod in the mods folder.
 
-The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not create new road widths. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
+The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
 Versions before 0.2.0.3 did not record the original texture. For paths from those versions, the mod lets vegetation recover and leaves the old texture in place. Use a backup from before the damage if you need the exact original surface.
 
@@ -25,9 +25,9 @@ If you used `FS25_DynamicFarmTrails.zip`, remove that ZIP before you start. The 
 
 One vehicle and its attachments count as one pass over a spot in six seconds. Other vehicles can add passes during that time. Outside fields, the same rules apply to map textures and player textures. Bare soil can wear even after you remove all the plants.
 
-**Pass four clears eligible ground cover at every softness.** This includes wild grass, meadow and plants that the map registers as decorative or paintable foliage. Check the layer names in the log after `[DTD] Registered ground cover`. Grass and meadow require direct tire contact. For other registered decorative plants, the mod checks the four squares that share an edge with the worn square. It clears only matching layers and plant states. This check stops after one step. Two separate plants with the same state can both clear. Branches from plants outside this area can still extend into the track. Trees, static objects and field rules remain unchanged.
+**Pass four clears eligible ground cover under the tires at every softness.** This includes wild grass, meadow and plants that the map registers as decorative or paintable foliage. Check the layer names in the log after `[DTD] Registered ground cover`. When a tire hits a registered decorative plant, the mod checks the four squares that share an edge with the worn square. It clears only matching layers and plant states. This check stops after one step. Two separate plants with the same state can both clear. Branches from plants outside this area can still extend into the track. Trees, static objects and field rules remain unchanged.
 
-The host records the original softness of each half-metre square on the first pass. Painting dirt as the path develops does not change its wear rate. Grass at 0.60 keeps the previous behavior.
+The host records the original softness of each half-metre square on the first pass. Painting dirt as the path develops does not change its wear rate. Grass at 0.60 sets the baseline.
 
 | Original softness | Wear and depth factor | Light dirt | Moderate dirt | Established path | Opacity factor |
 | --- | --- | --- | --- | --- | --- |
@@ -56,7 +56,22 @@ The host records the original material before wear. Each paint position receives
 
 To widen a road, both tires must reach the required stage. The slower side sets the width. The mod pairs grounded wheels on opposite sides of one vehicle, up to 4 m apart and within 0.65 m along the direction of travel. Unpaired wheels and wider axles still wear their own tire lines. An implement can form its own path. The mod does not fill the gap from the tractor to the implement.
 
-Only the ground texture changes during widening. The center and shoulders do not receive extra tire passes, tire marks or vegetation damage. Grass may hide the new dirt. When paths overlap, the original material returns after the last active use of the paint position expires.
+### Vegetation between the tires and on the shoulders
+
+At medium wear, the mod starts to clear plants between the tires. At heavy wear, it starts to clear the shoulders. Each area goes from 50% to 100% over the same number of passes. The interval equals the difference between the medium and heavy pass counts. The tire with less progress sets the rate for both sides.
+
+| Pass on grass at 0.60 | Center cleared | Shoulders cleared |
+| --- | --- | --- |
+| 14 | 0% | 0% |
+| 15 | 50% | 0% |
+| 16–19 | 60% to 90% | 0% |
+| 20 | 100% | 50% |
+| 21–24 | 100% | 60% to 90% |
+| 25 and later | 100% | 100% |
+
+These percentages are targets for eligible half-metre squares along a path. A short section can differ. The host uses each square's position to set its place in the sequence. A change in driving direction or a reload keeps the same pattern. On firm natural ground at 0.00, the center starts to clear at pass 30. The shoulders start at 40 and finish at 50.
+
+This change applies to wild grass, meadow and registered decorative plants on the road. It adds no tire marks or direct passes. Only a direct hit can start a check for matching plants in adjacent squares. When paths overlap, the original material returns after the last active use of the paint position expires.
 
 ### Tire marks
 
@@ -103,12 +118,12 @@ Each full in-game month without traffic reverses one stage of wear. When the ori
 
 | Months since the last pass on an established path | Ground condition | Stored passes at 0.60 |
 | --- | --- | --- |
-| 1 | The outer shoulders recover | 15 |
-| 2 | The center recovers, leaving two tire lines | 10 |
+| 1 | The shoulders recover and approximately half the center plants return | 15 |
+| 2 | The rest of the center recovers, leaving two tire lines | 10 |
 | 3 | Original ground texture returns and tire marks clear | 4 |
-| 4 | Original vegetation returns where conditions permit | 0 |
+| 4 | Plants under the tires return where conditions permit | 0 |
 
-Light wear needs one idle month for the ground to recover. Medium wear needs two. If traffic stops before light dirt appears, the mod clears the marks after one idle month. FS25 removes marks by area. Other tire marks inside the same half-metre square can also disappear.
+If traffic stops at medium wear, the center plants return after one idle month. Light wear needs one idle month for the ground to recover. Medium wear needs two. If traffic stops before light dirt appears, the mod clears the marks after one idle month. FS25 removes marks by area. Other tire marks inside the same half-metre square can also disappear.
 
 The host checks the texture after painting and again before vegetation returns. If the game cannot confirm the change, the mod retains the record for another attempt. If the ground differs from the last recorded material, the mod leaves the new surface alone.
 
@@ -144,4 +159,4 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.14`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.15`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.

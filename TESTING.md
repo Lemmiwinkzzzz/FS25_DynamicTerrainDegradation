@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.14
+# Player-hosted tests for 0.2.0.15
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -23,14 +23,23 @@ Unless a test specifies another surface, use fresh grass with 0.60 softness for 
 ## Road formation and soil memory
 
 1. Use a tractor with two grounded wheels on each axle and less than 4 m between the left and right wheels. Repeat a straight route over bare ground. Compare the two PCs at 9, 10, 15 and 20 passes. Expect no dirt, two dirt lines, a filled center and one additional paint position on each side. Repeat on a bend and in reverse.
-2. Repeat on grass. Check that the center and shoulders retain their plants unless tires cross them. Check that a wide implement does not create a full-width road. Check the edges of pavement and fields.
+2. Repeat on grass. Check the plant changes in the next test. Check that a wide implement does not create a full-width road. Check the edges of pavement and fields.
 3. Cross a patch of distinct natural soil. Continue onto fresh grass. Compare the soil selected inside and outside the 50 m radius. Keep other natural soils out of the route. Drive a second tractor across the worn path. Check that the original selection persists. Verify that crossing a mod-painted path does not extend the memory.
 4. Test an attached trailer, a guest driver and an AI worker. Save and reload. Existing paths should keep their selection. The vehicle should have no stored soil sample for a new path after a restart.
 5. Check the host log for `[DTD] Verified dirt layer`. Report any `Cannot verify terrain texture` warnings. A road that already has the selected soil can have no visible color change.
 
+## Progressive vegetation removal
+
+1. Select a long, straight strip of wild grass at 0.60 softness. Use the same tire lines on each pass. At pass 4, check the plants under the tires. At pass 14, check that the grass between the tires is intact.
+2. At pass 15, approximately half of the center squares should clear. Compare the same section on both PCs after each pass. The cleared area should increase until the center is clear at pass 20.
+3. At pass 20, approximately half of the shoulder squares should clear. Save and reload at pass 22. Reconnect the guest. Check the same plant gaps before the next pass. At pass 25, check that both shoulders are clear. Check for intact grass beyond the shoulders.
+4. Stop traffic for one month. Check that the shoulders and approximately half of the center plants recover. The remaining center plants should return at month two. Check the tire lines at month four.
+5. Load a copy of a v0.2.0.14 save with an existing heavy road. Check that the load alone leaves plants intact. Cross the road along the old tire lines and check both PCs.
+6. Repeat on firm natural soil at 0.00. Check the center at passes 30 and 40. Save after pass 45. Reload and check full shoulder clearance at pass 50.
+
 ## Decorative vegetation and upgrades
 
-1. Back up the farm before the first save in format 7. Load a copy of a v0.2.0.13 save with a partially removed bush. Cross a worn square next to the remaining plant. Check both PCs. Repeat with a new bush for four passes.
+1. Back up the farm before the first save in format 8. Load a copy of a v0.2.0.13 save with a partially removed bush. Cross a worn square next to the remaining plant. Check both PCs. Repeat with a new bush for four passes.
 2. Check a matching plant one square away, a diagonal plant, a second row, a different plant state and adjacent grass. Only the directly hit plant and matching edge neighbors should clear. Check recovery after a full idle month on a vegetation-only path.
 3. Check plants before and after a guest reconnects. Check vehicle bending and visible foliage in FS25. Automated tests only check saved vegetation data.
 4. Revisit old dirt paths with no traffic. Check their original textures after recovery. New road widths require actual axle traffic after the upgrade.
@@ -47,13 +56,13 @@ Unless a test specifies another surface, use fresh grass with 0.60 softness for 
 
 1. Use a fresh strip of wild grass. Include an edge where two ground textures meet. Record the original surface from a fixed camera position. If vegetation hides it, remove the plants on a separate copy of the save for the reference image.
 2. Make 20 passes and stop. Compare the ground on the host and guest PCs after each full in-game month. Save and reload after month one. Have a guest reconnect during month two.
-3. Check for recovered shoulders after one month and a recovered center after two. At month three the original texture should be visible without vegetation. At month four verify vegetation recovery.
+3. Check for recovered shoulders after one month and a recovered center after two. At month three the original texture should be visible under the tire lines with no plants on those lines. At month four verify vegetation recovery.
 4. On a copy of the recovered save, remove only the plants. Compare the ground with the reference image. Check for a residual dirt stripe, lost natural dirt and damage to texture boundaries.
 5. Repeat with a newly painted path. Replace part of it with gravel and cultivate another part. Check that recovery leaves those edits intact. Confirm that the log contains no texture verification warnings.
 
 ## First-pass tire marks
 
-1. Use separate copies of the same save for v0.2.0.13 and v0.2.0.14. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
+1. Use separate copies of the same save for v0.2.0.14 and v0.2.0.15. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
 2. Drive once across fresh grass and onto bare soft soil. Compare the first impressions on both PCs. Repeat with a guest driving, then with an AI worker. Look for a subtle soil tint from the first pass. Report any strong orange cast or sudden color changes. Check each log for `[DTD] Tread colors loaded` or `[DTD] No map dirt RGB`.
 3. Compare separate strips after 1, 2, 3, 4, 10, 15 and 20 passes. Use low side lighting to inspect the tread relief. New impressions should become shallower. Overlapping marks can affect visibility. At 0.60 the mod preserves FS25 opacity.
 4. Check whether new impressions follow the soil as dirt appears. Record separately whether old marks change color. Repeat on a custom map and after a guest reconnects. Check that roads and crop fields retain their usual tire marks.

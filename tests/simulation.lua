@@ -394,9 +394,9 @@ for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,
     local verge=mod.plant(9,2,2,5)
     for i=1,4 do t:pass(9,2,{},false) end
     check(verge[2][1]==0,"old boundaries allow wear from traffic with crop damage disabled")
-    check(t:save() and previous[file]["trails#format"]==7 and previous[file]["trails#options"]==nil
+    check(t:save() and previous[file]["trails#format"]==8 and previous[file]["trails#options"]==nil
         and previous[file]["trails#zones"]==nil and previous[file]["trails.zone(0)#name"]==nil,
-        "format 7 omits retired data")
+        "format 8 omits retired data")
     local again=machine(true,previous)
     local target=again.plant(40,40,3,6);target.ground=1
     again.t:pass(40,40,{},true)
@@ -1399,7 +1399,7 @@ do
         late.plant(0,0,5,13)
         connect(reload,late)
         local t=reload.t
-        check(t.cells[0].n==math.min(maximum+1,40) and late.t.remoteSoftness[0]==s
+        check(t.cells[0].n==maximum+1 and late.t.remoteSoftness[0]==s
             and late.land(0,0)[5][1]==0 and view(late)(.012*rate,alpha,.2),"late join after load"..msg)
         for month,n in ipairs({medium,light,4,0}) do
             t.months=month
@@ -1419,7 +1419,7 @@ do
     c.depth,c.material=0,1
     for _=1,32 do sim.t:pass(0,0,{},false) end
     assert(sim.t:save())
-    for key,value in pairs({softness=1001,extraPasses=16}) do
+    for key,value in pairs({softness=1001,extraPasses=26}) do
         local bad=clone(saved)
         bad["savegame1/modSettings/DynamicTerrainDegradation.xml"]["trails.cell(0)#"..key]=value
         check(machine(true,bad).t.readOnly,"reject invalid saved "..key)
@@ -1530,6 +1530,128 @@ do
         for i=1,math.max(5,math.ceil(#sim.t.order/8)+2) do sim.t:maintenance(); sim.t:network(100) end
     end
 
+    -- Road plants have a stable rank on the foliage grid. The paint grid
+    -- can be coarser. Check every pass, in both callback orders, across zero.
+    do
+        local function row(s,j)
+            for i=-5,5 do s.plant(i,j,1,5) end
+        end
+        local function verify(s,j,span,n,first,heavy)
+            local center=n>=first and .5+.5*(n-first)/(heavy-first) or 0
+            local shoulder=n>=heavy and center-.5 or 0
+            for i=-5,5 do
+                local d=math.abs(i)
+                local removed=d==2 and n>=4 or d<2 and T.plantRank(i,j)<center
+                    or d>2 and d<=2+span and T.plantRank(i,j)<shoulder
+                assert(s.land(i,j)[1][1]==(removed and 0 or 5),
+                    "pass "..n.." span "..span.." at "..i..","..j)
+            end
+        end
+        for _,r in ipairs({{0,30,40,50},{200,23,30,37},{400,18,24,30},{600,15,20,25},
+                {800,12,16,20},{1000,10,14,18}}) do
+            local softness,medium,heavy,full=table.unpack(r)
+            for span=1,2 do
+                local data={}
+                local map={span=span}
+                local s,g=machine(true,data,map),machine(false,{},map)
+                local j=-2
+                row(s,j); row(g,j)
+                for _,i in ipairs({-2,2}) do
+                    local c=s.land(i,j)
+                    c.material,c.depth=1,softness/1000
+                end
+                mirror(s,g)
+                local pass=axle(s,-2,2,j)
+                for n=1,full do
+                    pass(1,n%2==0)
+                    verify(s,j,span,n,medium,heavy)
+                    verify(g,j,span,n,medium,heavy)
+                end
+                check(true,"progressive center and shoulder changes on both peers, span "..span.." softness "..softness)
+                local writes=s.env.writes
+                local sent=frames
+                pass(3)
+                check(s.env.writes==writes and sent==frames,"full wear adds no paint or network changes")
+                assert(s.t:save())
+                local re,guest=machine(true,data,map),machine(false,{},map)
+                -- FS25 saves vegetation separately. Copy the live layer.
+                row(guest,j)
+                for i=-5,5 do re.plant(i,j,1,s.land(i,j)[1][1]) end
+                mirror(re,guest)
+                local key=re.t.id(-2,j)
+                check(re.t.cells[key].n==math.min(50,full+3) and guest.t.marks[key]==heavy,
+                    "extra wear survives reload with capped treads")
+                for month,n in ipairs({medium,4,4,0}) do
+                    advanceMonths(re,month)
+                    for _,peer in ipairs({re,guest}) do verify(peer,j,span,n,medium,heavy) end
+                end
+                check(#re.t.order==0 and #guest.env.erased==2,"plant and paint deadlines recover after reload and join")
+            end
+        end
+        -- Check distribution independently of any specific cell or pass.
+        for percent=50,90,10 do
+            local cleared=0
+            for i=-50,49 do
+                for j=-50,49 do
+                    local rank=T.plantRank(i,j)
+                    assert(rank>=0 and rank<1)
+                    if rank<percent/100 then cleared=cleared+1 end
+                end
+            end
+            check(math.abs(cleared-100*percent)<200,"target "..percent.."% across 10,000 cells")
+        end
+        local deco=machine(true,{})
+        deco.plant(0,0,5,13); deco.plant(0,1,5,13)
+        axle(deco,-2,2,0)(25)
+        check(deco.land(0,0)[5][1]==0 and deco.land(0,1)[5][1]==13,"indirect bush damage stops at the selected cell")
+        advanceMonths(deco,4)
+        check(deco.land(0,0)[5][1]==13 and #deco.t.order==0,"time skip restores an indirect bush")
+        local mixed=machine(true,{})
+        row(mixed,-2)
+        mixed.land(-2,-2).depth=.4
+        local go=axle(mixed,-2,2,-2)
+        for n=1,30 do
+            go(1)
+            verify(mixed,-2,1,n,18,24)
+        end
+        check(true,"slower tire controls both vegetation thresholds")
+        local edited=machine(true,{})
+        row(edited,0)
+        axle(edited,-2,2,0)(25)
+        local c=edited.land(0,0)
+        c.layers={{[3]=255},{[3]=255},{[3]=255},{[3]=255}}
+        advanceMonths(edited,4)
+        check(c[1][1]==0 and c.layers[1][3]==255,"landscaping cancels indirect plant recovery")
+        local partial={}
+        local route=machine(true,partial)
+        row(route,-2)
+        axle(route,-2,2,-2)(22)
+        verify(route,-2,1,22,15,20)
+        assert(route.t:save())
+        local nextTrip=machine(true,partial)
+        for i=-5,5 do nextTrip.plant(i,-2,1,route.land(i,-2)[1][1]) end
+        local finish=axle(nextTrip,-2,2,-2)
+        for n=23,25 do
+            finish(1,true)
+            verify(nextTrip,-2,1,n,15,20)
+        end
+        check(true,"partially cleared shoulders continue in the same order after reload")
+        local prior={}
+        local old=machine(true,prior)
+        axle(old,-2,2,0)(19)
+        assert(old.t:save())
+        local xml=prior[old.t:historyPath()]
+        xml["trails#format"]=7
+        local upgraded=machine(true,prior)
+        upgraded.plant(0,0,2,6)
+        assert(upgraded.t.active and upgraded.t.cells[0].cover==1 and upgraded.env.writes==0)
+        axle(upgraded,-2,2,0)(1)
+        check(upgraded.land(0,0)[2][1]==0,"format 7 road begins clearing after a qualifying crossing")
+        assert(upgraded.t:save())
+        prior[old.t:historyPath()]["trails.cell("..(upgraded.t.cells[0].slot-1)..")#plantsUntil"]="bad"
+        check(machine(true,prior).t.readOnly,"reject invalid plant deadline")
+    end
+
     local saved={}
     local sim,m=machine(true,saved),machine(false,{})
     for i=-4,4 do sim.plant(i,0,2,6); m.plant(i,0,2,6) end
@@ -1547,9 +1669,10 @@ do
     for i=-3,3 do
         local direct=math.abs(i)==2
         local k=sim.t.id(i,0)
-        check(sim.land(i,0)[2][1]==(direct and 0 or 6) and m.land(i,0)[2][1]==sim.land(i,0)[2][1]
+        local removed=math.abs(i)<3 or sim.t.plantRank(i,0)<.5
+        check(sim.land(i,0)[2][1]==(removed and 0 or 6) and m.land(i,0)[2][1]==sim.land(i,0)[2][1]
             and sim.t.cells[k].n==(direct and 20 or 0) and m.t.marks[k]==(direct and 20 or nil),
-            "expansion leaves grass, marks and passes independent at "..i)
+            "progressive vegetation clearing adds no tire marks or passes at "..i)
     end
     assert(sim.t:save())
     local reload,late=machine(true,saved),machine(false,{})
@@ -1566,26 +1689,41 @@ do
     check(pattern(wide,0,-6,6)==".#.........#.","wide implements do not paint a corridor")
     local blocked=machine(true,{})
     blocked.plant(0,0,3,7).ground=2
-    axle(blocked,-2,2,0)(20)
+    blocked.plant(-1,0,1,6)
+    axle(blocked,-2,2,0)(25)
+    check(blocked.land(-1,0)[1][1]==6,"blocked center leaves eligible plants intact")
     check(roadIs(blocked,"..#...#..") and blocked.land(0,0)[3][1]==7,"do not bridge a field")
     local pavement=machine(true,{})
-    pavement.land(3,0).material=7
-    axle(pavement,-2,2,0)(20)
+    pavement.plant(3,0,1,5).material=7
+    axle(pavement,-2,2,0)(25)
+    check(pavement.land(3,0)[1][1]==5,"indirect damage stops at pavement")
     check(roadIs(pavement,".######.."),"protect pavement on one shoulder")
     local airborne=machine(true,{})
     local move,_,lifted=axle(airborne,-2,2,0)
     lifted.wheel.physics.contact=0
     move(20)
     check(roadIs(airborne,"..#......"),"one raised wheel cannot form a road")
+    local renew=machine(true,{})
+    renew.plant(0,0,1,6)
+    local roll=axle(renew,-2,2,0)
+    roll(15)
+    advanceMonths(renew,.75)
+    roll(1)
+    advanceMonths(renew,1)
+    check(renew.land(0,0)[1][1]==0,"traffic renews selected vegetation without a new stage")
+    advanceMonths(renew,1.75)
+    check(renew.land(0,0)[1][1]==6,"renewed medium center recovers after one idle month")
     local crossing=machine(true,{})
+    crossing.plant(0,0,1,6)
     axle(crossing,-2,2,0)(20)
     local trace=worker(crossing,0,0,false)
     crossing.t.months=.5
     travel(crossing,trace,20,false)
     advanceMonths(crossing,2)
+    check(crossing.land(0,0)[1][1]==0,"direct wear preserves the original center vegetation record")
     check(roadIs(crossing,"..#.#.#.."),"direct wear survives recovery of an older center")
     advanceMonths(crossing,4.5)
-    check(roadIs(crossing,".........") and #crossing.t.order==0,"overlap returns to the original surface")
+    check(roadIs(crossing,".........") and #crossing.t.order==0 and crossing.land(0,0)[1][1]==6,"overlap returns to the original surface")
     local edited=machine(true,{})
     axle(edited,-2,2,0)(20)
     local pos=edited.land(0,0)
@@ -1616,7 +1754,10 @@ do
     for _,span in ipairs({1,2}) do
         local road=machine(true,{},{span=span})
         local _,l,r=axle(road,-2,2,-8)
-        for n=1,20 do
+        for j=-8,8 do
+            for i=-5,5 do road.plant(i,j,2,6) end
+        end
+        for n=1,25 do
             road.t:advance(6200)
             for j=-8,8,2 do
                 local z=(n%2==0 and -j or j)*.5+.25
@@ -1631,7 +1772,16 @@ do
             assert(p==(span==1 and ".#######." or "#####"),j.." "..p)
         end
         check(true,"moving axle produces a continuous road at grid span "..span)
+        for j=-8,8 do
+            for i=-5,5 do
+                assert(road.land(i,j)[2][1]==(math.abs(i)<=2+span and 0 or 6),i.." "..j)
+            end
+        end
+        check(true,"continuous vegetation loss stays inside road at grid span "..span)
         advanceMonths(road,4)
+        for j=-8,8 do
+            for i=-5,5 do assert(road.land(i,j)[2][1]==6) end
+        end
         for j=-8,8,span do assert(not pattern(road,j,-4,4,span):find("#")) end
         check(#road.t.order==0,"moving axle fully recovers at grid span "..span)
     end

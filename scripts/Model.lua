@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.14"}
+DTD = {version = "0.2.0.15"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -12,6 +12,7 @@ T.light,T.medium,T.heavy=stages[2].paint,stages[3].paint,stages[4].paint
 local WEAR_PASSES=stages[1].passes
 -- Softness in thousandths keeps thresholds identical on host, guest and disk.
 -- A negative value permits vegetation changes only. Fields use neutral treads.
+T.maxPasses=50 -- Firm ground reaches heavy at 40 and clears both shoulders at 50.
 T.neutral=600
 T.plantsOnly=-1
 local profiles={}
@@ -196,7 +197,7 @@ function T:pass(i,j,vehicle,allowCrop,opposite)
         c.patches,c.n={},0
     end
     self:clockStamp(c)
-    c.n = math.min(kind=="wild" and 40 or 25,c.n+1)
+    c.n = math.min(kind=="wild" and T.maxPasses or 25,c.n+1)
     if c.n < WEAR_PASSES then
         if kind=="wild" then self:mark(c,c.n) end
         return
@@ -235,7 +236,7 @@ function T:plantDeadline(c)
             if due>self.months+1e-6 and (not latest or due>latest) then
                 for _,p in ipairs(c.patches) do
                     for _,q in ipairs(source.patches) do
-                        if q.name==p.name and q.before==p.before and self:currentPatch(source,q) then
+                        if p.name:sub(1,1)=="@" and q.name==p.name and q.before==p.before and self:currentPatch(source,q) then
                             latest=due
                         end
                     end
@@ -269,7 +270,8 @@ end
 function T:recover(c)
     if c.retryPaint and self.tick<c.retryPaint then return end
     local elapsed=math.floor(self.months-c.months+1e-6)
-    -- Lateral paint has its own expiry. It adds no tire passes or plant loss.
+    -- A half-metre plant cell can recover before its shared paint position.
+    if c.feather and c.feather<=self.months+1e-6 then c.feather=nil end
     if c.cover and c.cover<=self.months+1e-6 then
         if c.paint==0 then
             local ok=self:paintCell(c,0)
@@ -305,7 +307,14 @@ function T:recover(c)
     end
     -- A time skip can cross the bare stage. Also handle vegetation-only wear.
     local deadline=c.kind=="wild" and self:plantDeadline(c)
+    if c.feather then deadline=math.max(c.feather,deadline or 0) end
     if deadline then
+        if c.paint>0 then
+            local applied=self:restore(c,0)
+            if applied==nil then return end
+            if not applied then self:forgetEdit(c); return end
+            c.paint=0
+        end
         clearRecoveredTracks(self,c)
         c.n,c.months=0,deadline-1
         return
