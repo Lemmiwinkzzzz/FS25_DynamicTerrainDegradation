@@ -3,26 +3,109 @@
 local T=DTD
 local offsets={{.125,.125},{.125,.375},{.375,.125},{.375,.375}}
 
+-- Resolve the map's ground type once. Combined brushes name a group,
+-- while the surface weights refer to its individual paintable members.
+local function key(name)
+    return (name:lower():gsub("[ _%-]",""):gsub("%d+$",""))
+end
+
+local excluded={"road","asphalt","gravel","stone","concrete","pave","rock","cobble",
+    "brick","pebble","track","animal","tile","grass","moss","leaf","leaves","snow","water"}
+local function unsuitable(name)
+    for _,word in ipairs(excluded) do
+        if name:find(word,1,true) then return true end
+    end
+    return false
+end
+
+local soilTypes={dirt=true,soil=true,earth=true,loam=true,clay=true,sand=true}
+local function soilName(name)
+    -- Restrict the name fallback to specific soil names. A substring match
+    -- alone would turn grassDirtPatchyDry into a source of soil.
+    if soilTypes[name] or name=="mudlight" or name=="muddark" then return true end
+    for _,prefix in ipairs({"forest","red","brown","dark","light","dry","sandy","black"}) do
+        if name:sub(1,#prefix)==prefix and soilTypes[name:sub(#prefix+1)] then return true end
+    end
+    return false
+end
+
+local function members(w,id)
+    if w.paintable[id] then return {id} end
+    local list={}
+    if w.groups[id] and getTerrainLayerSubLayer then
+        for index=0,w.groups[id]-1 do
+            local sub=getTerrainLayerSubLayer(w.root,id,index)
+            if w.paintable[sub] then list[#list+1]=sub end
+        end
+    end
+    return list
+end
+
+local function mapSoils(w)
+    local manager=g_groundTypeManager
+    local mappings=manager and manager.groundTypeMappings or {}
+    local blocked={}
+    local dirt,declared
+    for typeName,entry in pairs(mappings) do
+        if type(typeName)=="string" and type(entry)=="table" and type(entry.layerName)=="string" then
+            local id=w.byLayerName[entry.layerName:lower()]
+            local kind=key(typeName)
+            if typeName:lower()=="dirt" then dirt,declared=id,true end
+            for _,sub in ipairs(members(w,id)) do
+                if unsuitable(kind) or unsuitable(key(entry.layerName)) then
+                    blocked[sub]=true
+                elseif soilTypes[kind] then
+                    w.soils[sub]=true
+                end
+            end
+        end
+    end
+    -- Never substitute an unrelated layer for a broken explicit mapping.
+    if not declared and manager and manager.getTerrainLayerByType then
+        local ok,id=pcall(manager.getTerrainLayerByType,manager,"dirt")
+        if ok and type(id)=="number" and w.layerNames[id+1] then dirt=id end
+    end
+    if not declared and not dirt then dirt=w.byLayerName.dirt end
+    for _,id in ipairs(w.layers) do
+        local name=key(w.layerNames[id+1])
+        if blocked[id] or unsuitable(name) then
+            blocked[id],w.soils[id]=true,nil
+        elseif soilName(name) then
+            w.soils[id]=true
+        end
+    end
+    -- Keep one stable base across the whole map, in the map author's order.
+    if dirt and not unsuitable(key(w.layerNames[dirt+1])) then
+        for _,id in ipairs(members(w,dirt)) do
+            if not blocked[id] then
+                w.dirt=w.dirt or id
+                w.soils[id]=true
+            end
+        end
+    end
+end
+
 function T:mapTextures(w)
     w.layers,w.layerNames,w.paintable={},{},{}
+    w.groups,w.byLayerName,w.soils,w.dirt={},{},{},nil
     if not getTerrainNumOfLayers or not getTerrainLayerName then return end
-    local best=0
     for id=0,getTerrainNumOfLayers(w.root)-1 do
         local name=getTerrainLayerName(w.root,id) or ""
         w.layerNames[id+1]=name
-        -- Composite brush groups refer to the individual layers below.
+        if name~="" then w.byLayerName[name:lower()]=id end
         local count=getTerrainLayerNumOfSubLayers and getTerrainLayerNumOfSubLayers(w.root,id) or 0
         if count<=1 then
             w.layers[#w.layers+1]=id
             w.paintable[id]=true
-            name=name:lower()
-            local score=name=="dirt" and 4 or name:match("^dirt") and 3 or name:find("dirt") and 2
-                or (name:find("earth") or name:find("mud")) and 1 or 0
-            for _,reject in ipairs({"road","asphalt","gravel","stone","concrete","pave","rock","cobble","brick"}) do
-                if name:find(reject) then score=0 end
-            end
-            if score>best then best,w.dirt=score,id end
+        else
+            w.groups[id]=count
         end
+    end
+    mapSoils(w)
+    if w.dirt then
+        print(string.format("[DTD] Map dirt %s (layer %d), %d readable layer candidates",w.layerNames[w.dirt+1],w.dirt,#w.layers))
+    else
+        print("[DTD] No suitable map dirt layer. Vegetation wear remains active.")
     end
 end
 
@@ -71,22 +154,30 @@ end
 
 local function read(self,c)
     local w=self.world
-    if not getTerrainLayerAtWorldPos then return end
+    if not getTerrainLayerAtWorldPos then return nil,"missing layer reader" end
     local samples={}
     for i=1,4 do
         local x,y,z=position(self,c,i)
-        local row,total={},0
+        local row,total,maxWeight,missing={},0,0,nil
         for _,id in ipairs(w.layers) do
             local value=getTerrainLayerAtWorldPos(w.root,id,x,y,z)
-            if type(value)~="number" or value~=value or value<0 or value>255 then return end
-            if value>0 then
+            if value==nil then
+                missing=id
+            elseif type(value)~="number" or value~=value or value<0 or value>255 then
+                return nil,"invalid weight on layer "..id
+            elseif value>0 then
+                maxWeight=math.max(maxWeight,value)
                 row[#row+1],row[#row+2]=id,value
                 total=total+value
             end
         end
-        if total==0 then return end
-        -- Some readers return normalized weights. Store byte units.
-        local scale=total<=1.01 and 255 or 1
+        if total==0 then return nil,"no nonzero layer weights" end
+        -- Missing inactive layers are safe only when the known weights
+        -- already account for a complete surface.
+        if missing and math.abs(total-1)>.0001 and total~=128 and total~=255 then
+            return nil,"incomplete weights at layer "..missing
+        end
+        local scale=maxWeight<=1 and 255/total or 1
         for j=2,#row,2 do row[j]=math.max(1,math.floor(row[j]*scale+.5)) end
         samples[i]=row
     end
@@ -99,6 +190,29 @@ local function sum(row)
     return total
 end
 
+-- Only the added wear is split 75/25. Use the saved, untouched sample
+-- at this position. Ignore traces below five percent of its total weight.
+local function wearWeights(w,row,total,amount)
+    local soil=0
+    for j=1,#row,2 do
+        if w.soils[row[j]] and row[j+1]*20>=total then soil=soil+row[j+1] end
+    end
+    if soil==0 then return {[w.dirt]=amount} end
+    local share=math.floor(amount/4+.5)
+    local weights={[w.dirt]=amount-share}
+    local accumulated,allocated=0,0
+    for j=1,#row,2 do
+        local id,value=row[j],row[j+1]
+        if w.soils[id] and value*20>=total then
+            accumulated=accumulated+value
+            local nextWeight=math.floor(accumulated*share/soil+.5)
+            weights[id]=(weights[id] or 0)+nextWeight-allocated
+            allocated=nextWeight
+        end
+    end
+    return weights
+end
+
 -- Derive every stage from the untouched surface, including natural dirt.
 -- Rounding cumulative weights keeps the total constant.
 local function blend(w,original,strength)
@@ -107,7 +221,7 @@ local function blend(w,original,strength)
     for i,row in ipairs(original) do
         local total=sum(row)
         local amount=math.min(total,strength)
-        local weights={[w.dirt]=amount}
+        local weights=wearWeights(w,row,total,amount)
         local start,prev=0,0
         for j=1,#row,2 do
             start=start+row[j+1]
@@ -153,13 +267,24 @@ local function write(self,c,target,current,direct,brushLimit,reverse)
                 if not wanted[id] then setTerrainLayerAtWorldPos(root,id,x,y,z,0) end
             end
         end
-        local accumulated=0
+        -- A later grass coat can cover the dirt if the engine clamps the
+        -- paint strength. Finish with the actual dirt layer, regardless of ID.
+        local accumulated,dirt=0,self.world.dirt
+        local dirtValue
         for index=1,#row,2 do
             local j=reverse and #row-index or index
             local value=row[j+1]
-            accumulated=accumulated+value
-            if not direct then value=math.floor(full*value/accumulated+.5) end
-            setTerrainLayerAtWorldPos(root,row[j],x,y,z,value)
+            if row[j]==dirt then
+                dirtValue=value
+            else
+                accumulated=accumulated+value
+                if not direct then value=math.floor(full*value/accumulated+.5) end
+                setTerrainLayerAtWorldPos(root,row[j],x,y,z,value)
+            end
+        end
+        if dirtValue then
+            local value=direct and dirtValue or math.floor(full*dirtValue/(accumulated+dirtValue)+.5)
+            setTerrainLayerAtWorldPos(root,dirt,x,y,z,value)
         end
     end
 end
@@ -189,10 +314,10 @@ local function apply(self,c,target,current)
     return result
 end
 
-local function pending(self,c)
+local function pending(self,c,reason)
     c.retryPaint=self.tick+5000
     if not self.paintWarning then
-        print("[DTD] Cannot verify terrain texture. Retaining recovery data and retrying.")
+        print(string.format("[DTD] Cannot verify terrain texture at (%d,%d). %s. Retaining history for retry.",c.i,c.j,reason or "Missing paint layer or writer"))
         self.paintWarning=true
     end
     return nil
@@ -205,13 +330,14 @@ function T:paintCell(c,strength)
     if c.legacyPaint then return strength<=c.paint end
     if c.retryPaint and self.tick<c.retryPaint then return nil end
     local w=self.world
+    if strength>0 and not w.dirt and not c.original then return nil end
     if not setTerrainLayerAtWorldPos or (strength>0 and not w.dirt) then return pending(self,c) end
     for i=1,4 do
         local x,_,z=position(self,c,i)
         if self:surface(x,z)~=-1 then return false end
     end
-    local current=read(self,c)
-    if not current then return pending(self,c) end
+    local current,reason=read(self,c)
+    if not current then return pending(self,c,reason) end
     local before=pack(current)
     local original=current
     if not c.original then
@@ -219,7 +345,7 @@ function T:paintCell(c,strength)
     else
         original=unpackSamples(w,c.original)
     end
-    if not original then return pending(self,c) end
+    if not original then return pending(self,c,"Invalid saved texture") end
     local target=blend(w,original,strength)
     if before~=c.lastPaint and not same(current,unpackSamples(w,c.lastPaint))
         and not same(current,unpackSamples(w,c.unconfirmed),2) then
@@ -229,7 +355,7 @@ function T:paintCell(c,strength)
     local result=apply(self,c,target,current)
     if not result then
         c.unconfirmed=pack(target)
-        return pending(self,c)
+        return pending(self,c,"No readback after paint")
     end
     c.lastPaint=pack(result)
     local changed=before~=c.lastPaint or c.unconfirmed
@@ -237,7 +363,13 @@ function T:paintCell(c,strength)
     if changed then
         self:emit({kind=3,i=c.i,j=c.j,texture=c.lastPaint})
     end
-    if not same(result,target,w.brushLimit and 2) then return pending(self,c) end
+    if not same(result,target,w.brushLimit and 2) then
+        return pending(self,c,"Requested "..pack(target)..", read "..c.lastPaint)
+    end
+    if strength>0 and changed and not w.paintConfirmed then
+        print(string.format("[DTD] Verified dirt stage %d. Before %s, after %s",strength,before,c.lastPaint))
+        w.paintConfirmed=true
+    end
     c.retryPaint=nil
     return true
 end

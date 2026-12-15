@@ -12,7 +12,7 @@ local function clone(value)
     for k,v in pairs(value) do out[k]=clone(v) end
     return out
 end
-local function machine(host,storage)
+local function machine(host,storage,terrain)
     local env=setmetatable({}, {__index=_G})
     local history=storage["savegame1/modSettings/DynamicTerrainDegradation.xml"]
     local map=clone(history and history.simulatedTerrain or {})
@@ -40,10 +40,17 @@ local function machine(host,storage)
     env.getTerrainAttributesAtWorldPos=function(_,x,y,z) return 0,0,0,at(x,z).depth end
     -- Model four texture samples per cell. A zero-strength brush has no
     -- effect. Painting any layer scales the other weights at that position.
-    local names={"roadDirt","dirt","forestGrass","leafLitter","gravel","grassBrush"}
+    local names=terrain and terrain.names or {"roadDirt","dirt","forestGrass","leafLitter","gravel","grassBrush"}
     env.getTerrainNumOfLayers=function() return #names end
     env.getTerrainLayerName=function(_,id) return names[id+1] end
     env.getTerrainLayerNumOfSubLayers=function(_,id) return id==5 and 2 or 1 end
+    if terrain then
+        env.g_groundTypeManager={groundTypeMappings=terrain.mappings,getTerrainLayerByType=terrain.lookup}
+        env.getTerrainLayerSubLayer=function(_,id,index)
+            assert(id==5 and index>=0 and index<2)
+            return terrain.children[index+1]
+        end
+    end
     local function pixel(x,z)
         local c=at(x,z)
         local part=1+2*(math.floor(x*4)%2)+math.floor(z*4)%2
@@ -55,11 +62,13 @@ local function machine(host,storage)
     env.getTerrainLayerAtWorldPos=function(_,id,x,y,z)
         assert(id<5)
         local weight=pixel(x,z)[id] or 0
+        if env.sparse and weight==0 then return nil end
         return env.normalized and weight/255 or weight
     end
     env.writes=0
     env.setTerrainLayerAtWorldPos=function(_,id,x,y,z,v)
         env.writes=env.writes+1
+        env.lastLayer=id
         if env.blockWrites then return end
         local weights,c=pixel(x,z)
         if env.independent then
@@ -823,6 +832,109 @@ do
     nextGame.t.months=4; nextGame.t:maintenance()
     check(matchesTexture(nextGame.land(0,0),mixed()) and nextGame.land(0,0)[2][1]==5 and not nextGame.t.cells[0],
         "verify interrupted paint on reload before releasing the record")
+end
+
+-- One map-wide base. Soil comes only from the original point under the tire.
+do
+    local terrain={
+        names={"darkClay01","terreRouge","prairie","terreBrune","gravel","SOL"},
+        mappings={dirt={layerName="SOL"},dirt2={layerName="terreBrune"},gravel={layerName="gravel"}},
+        children={1,0}
+    }
+    local saved={}
+    local sim=machine(true,saved,terrain)
+    local visitor=machine(false,{},terrain)
+    local t=sim.t
+    check(t.world.dirt==1 and t.world.soils[0] and t.world.soils[3],"mapped composite and custom soil names")
+    local field=sim.plant(0,0,2,5)
+    local copy=visitor.plant(0,0,2,5)
+    local baseline={{[2]=191,[3]=64},{[2]=191,[0]=64},{[2]=255},{[2]=191,[4]=64}}
+    field.layers,copy.layers=clone(baseline),clone(baseline)
+    stream(sim.env); stream(visitor.env)
+    t.net.peers[client]={}
+    sim.env.g_server.broadcastEvent=function(_,event)
+        local s={}
+        event:writeStream(s,client)
+        visitor.env.DTDFrameEvent.emptyNew():readStream(s,server)
+        assert(#s==0)
+    end
+    local wd=worker(sim,0,0,false)
+    local stages={}
+    for _,stage in ipairs({{10,32},{5,72},{5,112}}) do
+        travel(sim,wd,stage[1],false)
+        local amount=stage[2]
+        local layers=field.layers
+        local base=amount*3/4
+        check(t.cells[0].paint==amount and math.abs(layers[1][1]-base)<=1 and math.abs(layers[2][1]-base)<=1,
+            "adjacent brown soil and clay share a 75 percent dirt base at wear "..amount)
+        local localWeight=math.floor(64*(255-amount)/255+.5)+amount/4
+        check(math.abs(layers[1][3]-localWeight)<=1 and math.abs(layers[2][0]-localWeight)<=1,
+            "local soil gets only a quarter of added wear at "..amount)
+        check(layers[3][1]==amount and layers[4][1]==amount,
+            "pure grass and gravel traces add only mapped dirt at "..amount)
+        check(matchesTexture(copy,layers),"guest receives map and local blend at "..amount)
+        stages[amount]=clone(layers)
+    end
+    assert(t:save())
+    local reload=machine(true,saved,terrain)
+    for month,expected in ipairs({stages[72],stages[32],baseline,baseline}) do
+        reload.t.months=month
+        reload.t:maintenance()
+        check(matchesTexture(reload.land(0,0),expected),"local wear after reload and month "..month)
+    end
+    check(not reload.t.cells[0] and reload.land(0,0)[2][1]==5,"local blend and plants fully recover")
+    local adjacent=sim.plant(1,0,2,5)
+    adjacent.layers={{[2]=243,[3]=12},{[2]=242,[3]=13},{[2]=127,[0]=32,[3]=96},{[2]=255}}
+    travel(sim,worker(sim,1,0,false),10,false)
+    check(adjacent.layers[1][1]==32 and math.abs(adjacent.layers[2][1]-24)<=1,
+        "ignore local soil below five percent of the sample")
+    check(math.abs(adjacent.layers[3][0]-30)<=1 and math.abs(adjacent.layers[3][3]-90)<=1,
+        "local share proportional to original clay and brown soil")
+    check(adjacent.layers[4][1]==32,"no spread from a neighboring worn path")
+end
+
+do
+    local terrain={
+        names={"grassDirtPatchyDry01","mudLight01","grass","mudTracks01","roadDirt","MUDLIGHT"},
+        mappings={dirt={layerName="MUDLIGHT"},animalMud={layerName="mudTracks01"}},
+        children={1,1}
+    }
+    local sim=machine(true,{},terrain)
+    check(sim.t.world.dirt==1 and not sim.t.world.soils[0] and not sim.t.world.soils[3]
+        and not sim.t.world.soils[4],"mapped dirt takes priority over patchy grass, animal mud and road dirt")
+    terrain.mappings.dirt.layerName="missing"
+    local noBase=machine(true,{},terrain)
+    local spot=noBase.plant(0,0,2,5)
+    travel(noBase,worker(noBase,0,0,false),20,false)
+    check(noBase.env.writes==0 and spot[2][1]==0 and not noBase.t.cells[0].original,
+        "unresolved map dirt allows vegetation wear without arbitrary paint")
+    noBase.t.months=1; noBase.t:maintenance()
+    check(spot[2][1]==5,"unsupported paint never blocks vegetation recovery")
+    terrain.mappings.dirt.layerName="roadDirt"
+    check(not machine(true,{},terrain).t.world.dirt,"reject a hard-surface mapping")
+    terrain.mappings={}
+    terrain.lookup=function(_,name) assert(name=="dirt"); return 5 end
+    check(machine(true,{},terrain).t.world.dirt==1,"resolve a combined layer through the ground type manager")
+end
+
+do
+    local sim=machine(true,{})
+    sim.env.sparse=true
+    local spot=sim.plant(0,0,2,5)
+    local wd=worker(sim,0,0,false)
+    travel(sim,wd,4,false)
+    check(spot[2][1]==0 and sim.env.writes==0,"vegetation clears before dirt painting")
+    travel(sim,wd,6,false)
+    check(spot.paint==32 and sim.env.lastLayer==1,"paint dirt last when inactive layers return nil")
+    travel(sim,wd,10,false)
+    check(spot.paint==112 and sim.t.cells[0].paint==112,"sparse readings still reach heavy dirt")
+    sim.t.months=4;sim.t:maintenance()
+    check(spot.paint==0 and spot[2][1]==5 and not sim.t.cells[0],"sparse weights restore cleanly")
+    local incomplete=sim.plant(1,0,2,5)
+    incomplete.layers={{[2]=80},{[2]=255},{[2]=255},{[2]=255}}
+    local writes=sim.env.writes
+    travel(sim,worker(sim,1,0,false),10,false)
+    check(sim.env.writes==writes and not sim.t.cells[sim.t.id(1,0)].original,"incomplete samples cannot start painting")
 end
 
 local traffic=machine(true,{})

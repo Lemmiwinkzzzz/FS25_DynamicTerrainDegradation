@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.3"}
+DTD = {version = "0.2.0.4"}
 local T = DTD
 -- Pass counts and paint strengths for half-metre cells.
 local stages = {

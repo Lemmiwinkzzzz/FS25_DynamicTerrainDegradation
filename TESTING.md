@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.3
+# Player-hosted tests for 0.2.0.4
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -8,6 +8,13 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 2. Drive an AI mower over planted grass with the mower raised. Check the grass after repeated passes. Lower the mower and verify that it still cuts. Repeat with and without a player in the cab.
 3. Drive over standing wheat three times with ordinary tires. Let an AI worker drive over the same strip. Take control as soon as the wheels clear it. The crop must remain intact until the fourth manual pass. Repeat with a guest driver, a trailer and planted grass.
 4. Route AI and player vehicles across the same wild grass. Check for vegetation loss at four passes and dirt at 10, 15 and 20 passes. Check that FS25 tire impressions still appear on suitable field soil with tire tracks enabled.
+
+## Dirt visibility and local soil
+
+1. Start on untouched wild grass. Use the same tire line on each pass. Check for vegetation loss on pass four, then visible dirt on passes 10, 15 and 20. Check the host log for the selected layer and the first verified change.
+2. Cross from plain grass to a patch with exposed natural soil. Compare the two ends at equal pass counts. The base color should remain consistent. Check for abrupt changes and square patches with the plants hidden on a copy of the save.
+3. Repeat on a custom map with a combined dirt layer. Check the guest view before and after reconnecting. A road or gravel verge beside the path must not supply the wear texture.
+4. If no dirt appears after 10 passes, record the map name, route and all `[DTD]` log lines from the host. Check whether the mod selected a base and whether the game returned the requested weights.
 
 ## Ground texture recovery
 
