@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.4"}
+DTD = {version = "0.2.0.5"}
 local T = DTD
 -- Pass counts and paint strengths for half-metre cells.
 local stages = {
@@ -32,7 +32,7 @@ function T:reset()
     self.lastDay,self.lastSlice,self.readOnly = nil,0,false
     self.waited=0
     self.net = {out={},head=1,peers=setmetatable({},{__mode="k"}),elapsed=0}
-    self.world,self.paintWarning = nil,nil
+    self.world,self.paintWarning,self.trackWarning = nil,nil,nil
 end
 
 function T:advance(dt, day, length)
@@ -150,6 +150,25 @@ local function dirtStage(paint)
     return 1
 end
 
+-- Erase only the recovered half-metre square. A zero strength by itself
+-- stops enhancing new marks but cannot remove a segment already drawn.
+function T:eraseTracks(i,j)
+    self.marks[T.id(i,j)]=nil
+    if self:ground(i,j)~=-1 then return end
+    local x,z=i*.5,j*.5
+    local erase=FSDensityMapUtil.eraseTireTrack
+    if (not erase or not pcall(erase,x,z,x+.5,z,x,z+.5)) and not self.trackWarning then
+        self.trackWarning=true
+        print("[DTD] Tire track removal unavailable. Terrain recovery continues.")
+    end
+end
+
+local function clearRecoveredTracks(self,c)
+    if c.kind~="wild" or not self.marks[T.id(c.i,c.j)] then return end
+    self:eraseTracks(c.i,c.j)
+    self:emit({kind=0,i=c.i,j=c.j,recovered=c})
+end
+
 function T:recover(c)
     if c.retryPaint and self.tick<c.retryPaint then return end
     local elapsed=math.floor(self.months-c.months+1e-6)
@@ -168,11 +187,18 @@ function T:recover(c)
             end
             c.paint,c.n=target.paint,target.passes
             c.months=c.months+elapsed
-            self:mark(c,treadStrength(c.n))
+            if target.paint==0 then
+                clearRecoveredTracks(self,c)
+            else
+                self:mark(c,treadStrength(c.n))
+            end
             return
         end
     end
-    if self:restore(c)~=nil then self:retire(c) end
+    -- A time skip can cross the bare stage. Also handle vegetation-only wear.
+    local applied=self:restore(c)
+    if applied then clearRecoveredTracks(self,c) end
+    if applied~=nil then self:retire(c) end
 end
 
 function T:maintenance()

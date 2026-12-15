@@ -85,7 +85,15 @@ local function machine(host,storage,terrain)
         c.paint=weights[1] or 0
     end
     env.FieldGroundType={GRASS=8}
+    env.erased={}
     env.FSDensityMapUtil={
+        eraseTireTrack=function(x,z,xw,zw,xh,zh)
+            assert(xw==x+.5 and zw==z and xh==x and zh==z+.5)
+            local c=at(x,z)
+            c.erases=(c.erases or 0)+1
+            c.erasedAt=c.paint
+            env.erased[#env.erased+1]={x,z}
+        end,
         getFieldDataAtWorldPosition=function(x,y,z)
             local c=at(x,z); return c.ground>=0,0,c.terrain or c.ground
         end,
@@ -216,9 +224,9 @@ check(G.synced and G.settings==nil and T.settings==nil,"empty farm join acknowle
 check(T.showSettings==nil and T.configure==nil and T.hookMenu==nil,"no settings menu or runtime configuration")
 check(not G:save(),"guest cannot save wear")
 local forged=host.env.DTDFrameEvent.emptyNew()
-forged.items={{kind=1,i=0,j=0,value=15}}
+forged.items={{kind=1,i=0,j=0,value=15},{kind=0,i=1,j=0}}
 forged:run(client)
-check(not T.marks[0],"reject client-supplied frame")
+check(not T.marks[0] and #host.env.erased==0,"reject client-supplied marks and erases")
 local a=host.plant(0,0,2,5)
 local b=guest.plant(0,0,2,5)
 local remote=host.vehicle(false,.2,.2)
@@ -324,13 +332,21 @@ check(recovered.land(0,0)[2][1]==5 and recovered.land(0,0).paint==0,"restore ori
 check(recovered.land(12,9)[5][1]==7 and recovered.land(12,9)[5][3]==0,"restore decorative coverage precisely")
 check(replanted[4][1]==4 and (not replanted[3] or replanted[3][1]==0),"no restoration over a new crop")
 check(not altered[1] or altered[1][1]==0,"field work cancels recovery")
-for month,stage in ipairs({{72,15,10},{32,10,6},{0,4,1}}) do
+for month,stage in ipairs({{72,15,10},{32,10,6},{0,4,nil}}) do
     T.months=month
     T:maintenance(); T:network(100)
     check(a.paint==stage[1] and b.paint==stage[1] and T.cells[0].n==stage[2],
         "host and guest share dirt stage after month "..month)
     check(T.marks[0]==stage[3] and G.marks[0]==stage[3] and a[2][1]==0 and b[2][1]==0,
-        "tire marks weaken before vegetation returns in month "..month)
+        "synchronized tread strength during recovery in month "..month)
+    if month<3 then
+        check(not a.erases and not b.erases,"no early track removal in month "..month)
+    else
+        check(a.erases==1 and b.erases==1 and a.erasedAt==0 and b.erasedAt==0,
+            "host and guest erase tracks once after the original ground returns")
+        local _,_,_,nativeDepth=view.vehicle:updateTireTrackNode({wheel=view.wheel,linkNode=view.wheel.repr},true)
+        check(nativeDepth==.01,"native tread depth restored before vegetation")
+    end
 end
 T.months=3.99
 T:maintenance(); T:network(100)
@@ -338,6 +354,9 @@ check(a.paint==0 and b.paint==0 and a[2][1]==0 and b[2][1]==0,"bare ground lasts
 T.months=4
 T:maintenance(); T:network(100)
 check(a[2][1]==5 and b[2][1]==5 and b.paint==0 and not G.marks[0],"four-month recovery replicated")
+check(a.erases==1 and b.erases==1 and not grass.erases and not f.erases,
+    "vegetation return and planted fields do not trigger additional erases")
+check(deco.erases==1,"vegetation-only wear clears tracks on final recovery")
 for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,"5 2"},{4},{5}}) do
     local previous=clone(storage)
     local file="savegame1/modSettings/DynamicTerrainDegradation.xml"
@@ -610,7 +629,7 @@ do
     check(area.paint==32,"light dirt remains until three days elapse")
     calendar.currentDay=4
     sim.t:update(16)
-    check(area.paint==0 and area[2][1]==0,"bare ground after one three-day month")
+    check(area.paint==0 and area[2][1]==0 and area.erases==1,"light dirt clears tracks after one three-day month")
     calendar.currentDay=6
     sim.t:update(16)
     check(area.paint==0 and area[2][1]==0,"bare ground remains until the second month ends")
@@ -637,7 +656,7 @@ do
     t.months=3; t:maintenance()
     check(spot.paint==0 and spot[2][1]==0 and t.cells[0].n==4,"reload preserves fractional months")
     t.months=4; t:maintenance()
-    check(spot[2][1]==5 and not t.cells[0],"restore original plant after intermediate save")
+    check(spot[2][1]==5 and not t.cells[0] and spot.erases==1,"restore original plant and clear tracks once after intermediate save")
 end
 
 do
@@ -665,7 +684,7 @@ do
     spot.ground,spot.paint=2,0
     sim.plant(0,0,3,6)
     sim.t.months=1; sim.t:maintenance()
-    check(spot.paint==0 and spot[3][1]==6 and not sim.t.cells[0],"intermediate recovery cannot paint a new field")
+    check(spot.paint==0 and spot[3][1]==6 and not spot.erases and not sim.t.cells[0],"intermediate recovery cannot paint a new field")
 end
 
 do
@@ -737,6 +756,8 @@ do
     check(reload.t.cells[id].paint==112 and reload.t.cells[id].original==original,"fresh traffic cannot replace the original blend")
     reload.t.months=5; reload.t:maintenance()
     check(matchesTexture(reload.land(-2,-1),mixed()) and not reload.t.cells[id],"time skip restores all textures after reload")
+    check(#reload.env.erased==1 and reload.env.erased[1][1]==-1 and reload.env.erased[1][2]==-.5,
+        "time skip erases only the recovered square at negative coordinates")
     local xml=saved[sim.t:historyPath()]
     xml["trails.layer(2)#name"]="differentMap"
     check(not machine(true,saved).t.active,"reject a changed texture layout")
@@ -750,10 +771,11 @@ for _,month in ipairs({0,3}) do
     travel(sim,worker(sim,0,0,false),20,false)
     sim.t.months=month; sim.t:maintenance()
     spot.layers[1]={[4]=255}
+    local cleared=spot.erases
     local prior=sim.env.writes
     sim.t.months=month+1; sim.t:maintenance()
     check(spot.layers[1][4]==255 and sim.env.writes==prior and spot[2][1]==0
-        and not sim.t.cells[0],"landscaping overrides recovery after month "..month)
+        and cleared==spot.erases and not sim.t.cells[0],"landscaping overrides recovery after month "..month)
 end
 do
     local saved={}
@@ -763,7 +785,7 @@ do
     travel(sim,worker(sim,0,0,false),20,false)
     sim.env.blockWrites=true
     sim.t.months=4; sim.t:maintenance()
-    check(sim.t.cells[0].original and spot[2][1]==0 and sim.t:save(),"failed restoration preserves snapshot and vegetation history")
+    check(not spot.erases and sim.t.cells[0].original and spot[2][1]==0 and sim.t:save(),"failed restoration preserves snapshot and vegetation history")
     local writes=sim.env.writes
     sim.t:maintenance()
     check(sim.env.writes==writes,"failed write retry is throttled")
@@ -937,6 +959,65 @@ do
     check(sim.env.writes==writes and not sim.t.cells[sim.t.id(1,0)].original,"incomplete samples cannot start painting")
 end
 
+-- Recovery commands must not erase overlapping traffic in another cell.
+do
+    local sim=machine(true,{})
+    local t=sim.t
+    local a,b=sim.plant(0,0,2,5),sim.plant(1,0,2,5)
+    local wd=worker(sim,1,0,false)
+    travel(sim,worker(sim,0,0,false),20,false)
+    travel(sim,wd,20,false)
+    t.months=2.5
+    travel(sim,wd,1,false)
+    t.months=3; t:maintenance()
+    check(a.erases==1 and not b.erases and t.marks[t.id(1,0)],"nearby active track stays intact")
+    travel(sim,worker(sim,0,0,false),6,false)
+    t.months=4; t:maintenance()
+    check(a.erases==2 and a.paint==0,"new dirt can recover and erase new tracks")
+end
+
+do
+    local sim,guest=machine(true,{}),machine(false,{})
+    local t=sim.t
+    stream(sim.env); stream(guest.env)
+    local function send(_,event)
+        local data={}
+        event:writeStream(data,client)
+        guest.env.DTDFrameEvent.emptyNew():readStream(data,server)
+        assert(#data==0)
+    end
+    sim.env.g_server.broadcastEvent=send
+    local peer={getIsServer=client.getIsServer,sendEvent=send}
+    local wd=worker(sim,0,0,false)
+    sim.plant(0,0,2,5)
+    local other=guest.plant(0,0,2,5)
+    travel(sim,wd,20,false)
+    t.months=3; t:maintenance()
+    sim.env.DTDJoinEvent.emptyNew():run(peer); t:network(100)
+    check(not other.erases and not guest.t.marks[0] and other[2][1]==0,
+        "guest joining after texture recovery receives no old erase")
+    travel(sim,wd,6,false)
+    t.months=4; t:maintenance()
+    travel(sim,wd,1,false)
+    check(not other.erases and guest.t.marks[0] and guest.t.marks[0]==t.marks[0],
+        "renewed traffic cancels a queued erase before broadcast")
+    t.months=5; t:maintenance()
+    t:network(100)
+    check(other.erases==1 and not guest.t.marks[0],"idle track clears on subsequent recovery")
+end
+
+for _,missing in ipairs({true,false}) do
+    local sim=machine(true,{})
+    local spot=sim.plant(0,0,2,5)
+    travel(sim,worker(sim,0,0,false),20,false)
+    if missing then sim.env.FSDensityMapUtil.eraseTireTrack=nil
+    else sim.env.FSDensityMapUtil.eraseTireTrack=function() error("unavailable") end end
+    sim.t.months=3; sim.t:maintenance()
+    sim.t.months=4; sim.t:maintenance()
+    check(sim.t.trackWarning and spot.paint==0 and spot[2][1]==5 and not sim.t.cells[0],
+        "terrain recovers if the erase function is "..(missing and "missing" or "unavailable"))
+end
+
 local traffic=machine(true,{})
 local tracker=traffic.t
 local lengths={}
@@ -957,4 +1038,5 @@ check(next(tracker.cool[tractor.vehicle])==nil and next(tracker.expire)==nil,"st
 tracker.months=4
 for _=1,250 do tracker:maintenance() end
 check(#tracker.order==0 and next(tracker.cells)==nil,"incremental recovery drains 1,000 cells")
+check(#traffic.env.erased==1000,"incremental recovery clears each worn square once")
 print(count.." checks passed, "..frames.." serialized event frames")

@@ -3,7 +3,7 @@
     <!-- Silo reads the following GitHub URL for update checks.
          https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation -->
     <author>Lemmiwinkzzzz</author>
-    <version>0.2.0.4</version>
+    <version>0.2.0.5</version>
     <title><en>Dynamic Terrain Degradation</en></title>
     <description>
         <en><![CDATA[Repeated traffic wears down wild grass and ground cover. Dirt paths form on busy routes. When traffic stops, dirt fades in stages before vegetation returns.

@@ -55,7 +55,7 @@ function DTDFrameEvent:writeStream(s,connection)
             streamWriteUIntN(s,p.after,16)
         elseif v.kind==3 then
             streamWriteString(s,v.texture)
-        else
+        elseif v.kind==1 then
             streamWriteUIntN(s,v.value,8)
         end
     end
@@ -81,7 +81,7 @@ function DTDFrameEvent:readStream(s,connection)
             v.patch=p
         elseif v.kind==3 then
             v.texture=streamReadString(s)
-        else
+        elseif v.kind==1 then
             v.value=streamReadUIntN(s,8)
         end
         self.items[n]=v
@@ -93,7 +93,10 @@ function DTDFrameEvent:run(connection)
     if not connection:getIsServer() or g_server~=nil or not T.active or not T.world then return end
     if #self.items==0 then T.synced=true; return end
     for _,v in ipairs(self.items) do
-        if v.kind==1 then
+        if v.kind==0 then
+            -- Live recovery only. Never replay an erase in a join snapshot.
+            T:eraseTracks(v.i,v.j)
+        elseif v.kind==1 then
             T.marks[T.id(v.i,v.j)]=v.value>0 and v.value or nil
         elseif v.kind==2 then
             if T:ground(v.i,v.j)==v.ground then T:transition(v,v.patch,v.reverse) end
@@ -162,7 +165,16 @@ function T:network(dt)
         if net.head>#net.out then break end
         local items={}
         for i=net.head,math.min(net.head+LIMIT-1,#net.out) do
-            items[#items+1]=net.out[i]
+            local change=net.out[i]
+            if change.kind==0 then
+                -- Do not erase new traffic while draining an older recovery batch.
+                local k=T.id(change.i,change.j)
+                local c=self.cells[k]
+                if self.marks[k] or (c and c~=change.recovered) then
+                    change={kind=1,i=change.i,j=change.j,value=0}
+                end
+            end
+            items[#items+1]=change
             net.out[i]=false
         end
         net.head=net.head+#items

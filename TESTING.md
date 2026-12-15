@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.4
+# Player-hosted tests for 0.2.0.5
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -23,6 +23,13 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 3. Check for moderate dirt after one month and light dirt after two. At month three the original texture should be visible without vegetation. At month four verify vegetation recovery.
 4. On a copy of the recovered save, remove only the plants. Compare the ground with the reference image. Check for a residual dirt stripe, lost natural dirt and damage to texture boundaries.
 5. Repeat with a newly painted path. Replace part of it with gravel and cultivate another part. Check that recovery leaves those edits intact. Confirm that the log contains no texture verification warnings.
+
+## Tire mark removal
+
+1. Enable tire tracks on both PCs. Make two adjacent paths with 20 passes each. Confirm that old impressions are visible on both PCs. Park away from the paths. Keep the session open without driving or reloading.
+2. Advance one month at a time. Inspect the same section after each month. At month three, check for the original ground texture with no old tire impressions. Vegetation should return one month later. Check both logs for `[DTD] Tire track removal unavailable`.
+3. Repeat with new traffic on only one path just before month three. Check that the active path keeps its new marks. Inspect the boundary for gaps and remaining segments. Check for unintended changes on a nearby field.
+4. Repeat with a single time skip past month four. Check that the original texture and vegetation return and that no old impressions remain.
 
 ## Wear, recovery and multiplayer
 
