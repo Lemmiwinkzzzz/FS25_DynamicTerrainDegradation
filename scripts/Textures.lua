@@ -190,15 +190,15 @@ local function sum(row)
     return total
 end
 
--- Only the added wear is split 75/25. Use the saved, untouched sample
--- at this position. Ignore traces below five percent of its total weight.
+-- Allocate 75% of added wear to eligible soil under the tire and 25% to
+-- map dirt. Use the original sample and ignore layers below five percent.
 local function wearWeights(w,row,total,amount)
     local soil=0
     for j=1,#row,2 do
         if w.soils[row[j]] and row[j+1]*20>=total then soil=soil+row[j+1] end
     end
     if soil==0 then return {[w.dirt]=amount} end
-    local share=math.floor(amount/4+.5)
+    local share=math.floor(amount*3/4+.5)
     local weights={[w.dirt]=amount-share}
     local accumulated,allocated=0,0
     for j=1,#row,2 do

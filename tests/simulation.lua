@@ -886,12 +886,12 @@ do
         travel(sim,wd,stage[1],false)
         local amount=stage[2]
         local layers=field.layers
-        local base=amount*3/4
+        local base=amount/4
         check(t.cells[0].paint==amount and math.abs(layers[1][1]-base)<=1 and math.abs(layers[2][1]-base)<=1,
-            "adjacent brown soil and clay share a 75 percent dirt base at wear "..amount)
-        local localWeight=math.floor(64*(255-amount)/255+.5)+amount/4
+            "adjacent brown soil and clay share a 25 percent dirt base at wear "..amount)
+        local localWeight=math.floor(64*(255-amount)/255+.5)+amount*3/4
         check(math.abs(layers[1][3]-localWeight)<=1 and math.abs(layers[2][0]-localWeight)<=1,
-            "local soil gets only a quarter of added wear at "..amount)
+            "local soil gets three quarters of added wear at "..amount)
         check(layers[3][1]==amount and layers[4][1]==amount,
             "pure grass and gravel traces add only mapped dirt at "..amount)
         check(matchesTexture(copy,layers),"guest receives map and local blend at "..amount)
@@ -908,11 +908,22 @@ do
     local adjacent=sim.plant(1,0,2,5)
     adjacent.layers={{[2]=243,[3]=12},{[2]=242,[3]=13},{[2]=127,[0]=32,[3]=96},{[2]=255}}
     travel(sim,worker(sim,1,0,false),10,false)
-    check(adjacent.layers[1][1]==32 and math.abs(adjacent.layers[2][1]-24)<=1,
+    check(adjacent.layers[1][1]==32 and math.abs(adjacent.layers[2][1]-8)<=1,
         "ignore local soil below five percent of the sample")
-    check(math.abs(adjacent.layers[3][0]-30)<=1 and math.abs(adjacent.layers[3][3]-90)<=1,
+    check(math.abs(adjacent.layers[3][0]-34)<=1 and math.abs(adjacent.layers[3][3]-102)<=1,
         "local share proportional to original clay and brown soil")
     check(adjacent.layers[4][1]==32,"no spread from a neighboring worn path")
+    local mixedSoil=sim.plant(2,0,2,5)
+    local natural={{[1]=64,[2]=127,[3]=64},{[1]=255},{[2]=255},{[3]=255}}
+    mixedSoil.layers=clone(natural)
+    travel(sim,worker(sim,2,0,false),10,false)
+    local row=mixedSoil.layers[1]
+    check(math.abs(row[1]-76)<=1 and math.abs(row[3]-68)<=1 and math.abs(row[2]-111)<=1,
+        "naturally present map dirt shares the local portion with an equal weight of brown soil")
+    check(mixedSoil.layers[2][1]==255 and mixedSoil.layers[3][1]==32 and mixedSoil.layers[4][1]==8,
+        "each tire sample uses only its own original soil")
+    t.months=2; t:maintenance()
+    check(matchesTexture(mixedSoil,natural),"mixed soils recover to their original weights")
 end
 
 do

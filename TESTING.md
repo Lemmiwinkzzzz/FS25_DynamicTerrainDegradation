@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.8
+# Player-hosted tests for 0.2.0.9
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -12,7 +12,7 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 ## Dirt visibility and local soil
 
 1. Start on untouched wild grass. Use the same tire line on each pass. Check for vegetation loss on pass four, then visible dirt on passes 10, 15 and 20. Check the host log for the selected layer and the first verified change.
-2. Cross from plain grass to a patch with exposed natural soil. Compare the two ends at equal pass counts. The base color should remain consistent. Check for abrupt changes and square patches with the plants hidden on a copy of the save.
+2. Cross from plain grass to a patch with exposed natural soil. Compare the two ends at equal pass counts. Wear should favor the soil under each tire. Where no soil qualifies, check that wear uses the map's dirt. Check for abrupt changes and square patches with the plants hidden on a copy of the save.
 3. Repeat on a custom map with a combined dirt layer. Check the guest view before and after reconnecting. A road or gravel verge beside the path must not supply the wear texture.
 4. If no dirt appears after 10 passes, record the map name, route and all `[DTD]` log lines from the host. Check whether the mod selected a base and whether the game returned the requested weights.
 
@@ -34,7 +34,7 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 
 ## Tire mark color
 
-1. Use separate copies of one save to compare v0.2.0.6 and v0.2.0.8. Use the same tractor, lighting, camera and path. Enable tire marks on both PCs.
+1. Use separate copies of one save to compare v0.2.0.6 and v0.2.0.9. Use the same tractor, lighting, camera and path. Enable tire marks on both PCs.
 2. Use a fresh strip of grass. Compare the first three passes. The marks should retain their usual color. From pass four, compare new impressions against the surface between the wheels.
 3. Repeat on a path with light and dark soil. Inspect the tread pattern in sunlight and shade at passes 10 and 20. Check whether the orange tint decreases and the tread remains visible.
 4. Drive across an established path and back onto untouched ground. Check that the color change stays on the worn path. Compare host and guest views. Repeat with AI traffic.
