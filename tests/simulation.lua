@@ -39,8 +39,8 @@ local function machine(host,storage,terrain)
         foliageSystem={decoFoliages={{layerName="shrubs",terrainDataPlaneId=5,startStateChannel=0,numStateChannels=4}}}}
     env.getTerrainHeightAtWorldPos=function() return 0 end
     env.getTerrainAttributesAtWorldPos=function(_,x,y,z) local c=at(x,z); return 0,0,0,c.depth,c.material end
-    -- Model four texture samples per cell. A zero-strength brush has no
-    -- effect. Painting any layer scales the other weights at that position.
+    -- Terrain samples store a single material. Several can share a vertex.
+    if terrain and terrain.span==2 then env.getTerrainHeightmapUnitSize=function() return 1 end end
     local names=terrain and terrain.names or {"roadDirt","dirt","forestGrass","leafLitter","gravel","grassBrush"}
     env.getTerrainNumOfLayers=function() return #names end
     env.getTerrainLayerName=function(_,id) return names[id+1] end
@@ -54,6 +54,11 @@ local function machine(host,storage,terrain)
     end
     local function pixel(x,z)
         local c=at(x,z)
+        if terrain and terrain.span==2 then
+            c=land(2*math.floor(x+.5),2*math.floor(z+.5))
+            c.layers=c.layers or {{[2]=255}}
+            return c.layers[1],c
+        end
         local part=1+2*(math.floor(x*4)%2)+math.floor(z*4)%2
         if env.oneTexel then part=1 end
         c.layers=c.layers or {}
@@ -72,17 +77,9 @@ local function machine(host,storage,terrain)
         env.lastLayer=id
         if env.blockWrites then return end
         local weights,c=pixel(x,z)
-        if env.independent then
-            weights[id]=v
-        else
-            local full=env.full or 255
-            if env.shortBrush then v=math.floor(math.min(128,v)*255/128+.5) end
-            assert(v>=0 and v<=full)
-            for key,old in pairs(weights) do
-                weights[key]=math.floor(old*(full-v)/full+.5)
-            end
-            weights[id]=(weights[id] or 0)+v
-        end
+        assert(v==255,"paint must be binary")
+        for key in pairs(weights) do weights[key]=nil end
+        weights[id]=255
         c.paint=weights[1] or 0
     end
     env.FieldGroundType={GRASS=8}
@@ -274,11 +271,11 @@ guest.drive(view,16,true)
 local _,_,_,depth=view.vehicle:updateTireTrackNode({wheel=view.wheel,linkNode=view.wheel.repr},true)
 check(depth>.01 and #G.order==0,"guest gets enhanced treads without local wear simulation")
 repeatPass(6)
-check(a.paint==32 and b.paint==32,"10 passes light dirt")
+check(a.paint==255 and b.paint==255,"10 passes light dirt")
 repeatPass(5)
-check(a.paint==72 and b.paint==72,"15 passes heavier dirt")
+check(a.paint==255 and b.paint==255,"15 passes heavier dirt")
 repeatPass(5)
-check(a.paint==112 and b.paint==112,"20 passes full dirt")
+check(a.paint==255 and b.paint==255,"20 passes full dirt")
 T:advance(7100)
 check(next(T.cool[remote.vehicle])==nil,"expired pass history removed")
 local late=machine(false,{})
@@ -290,7 +287,7 @@ end}
 host.env.DTDJoinEvent.emptyNew():run(peer); T:network(100)
 check(late.t.synced and late.t.marks[0]==20,"late join receives tread state")
 check(lateGrass[2][1]==0,"late join repairs missing grass edit")
-check(lateGrass.paint==112,"late join receives the current ground blend")
+check(lateGrass.paint==255,"late join receives the current ground blend")
 local f=host.plant(4,0,3,6);f.ground=2
 local gf=guest.plant(4,0,3,6);gf.ground=2
 local function cropCall(m,wd)
@@ -337,7 +334,7 @@ do
     local old=clone(storage)
     old[T:historyPath()]["trails#age"]="1.5 1.5"
     local loaded=machine(true,old)
-    check(loaded.land(0,0).paint==72 and loaded.t.cells[0].n==15 and loaded.t.cells[0].months==1,
+    check(loaded.land(0,0).paint==255 and loaded.t.cells[0].n==15 and loaded.t.cells[0].months==1,
         "a path already idle for 1.5 months loses one stage on load")
 end
 local recovered=machine(true,storage)
@@ -355,7 +352,7 @@ check(not altered[1] or altered[1][1]==0,"field work cancels recovery")
 for month,stage in ipairs({{72,15,15},{32,10,10},{0,4,nil}}) do
     T.months=month
     T:maintenance(); T:network(100)
-    check(a.paint==stage[1] and b.paint==stage[1] and T.cells[0].n==stage[2],
+    check(a.paint==(month<3 and 255 or 0) and b.paint==a.paint and T.cells[0].paint==stage[1] and T.cells[0].n==stage[2],
         "host and guest share dirt stage after month "..month)
     check(T.marks[0]==stage[3] and G.marks[0]==stage[3] and a[2][1]==0 and b[2][1]==0,
         "synchronized tread strength during recovery in month "..month)
@@ -397,9 +394,9 @@ for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,
     local verge=mod.plant(9,2,2,5)
     for i=1,4 do t:pass(9,2,{},false) end
     check(verge[2][1]==0,"old boundaries allow wear from traffic with crop damage disabled")
-    check(t:save() and previous[file]["trails#format"]==6 and previous[file]["trails#options"]==nil
+    check(t:save() and previous[file]["trails#format"]==7 and previous[file]["trails#options"]==nil
         and previous[file]["trails#zones"]==nil and previous[file]["trails.zone(0)#name"]==nil,
-        "format 6 omits retired data")
+        "format 7 omits retired data")
     local again=machine(true,previous)
     local target=again.plant(40,40,3,6);target.ground=1
     again.t:pass(40,40,{},true)
@@ -478,7 +475,7 @@ repeatPass(5,34,0)
 check(T.cells[T.id(33,0)].n==5 and not T.cells[T.id(34,0)] and soft.paint==0 and bare.paint==0,
     "bare soft ground counts passes while bare cultivated soil stays untouched")
 repeatPass(15,33,0)
-check(soft.paint==112 and guest.land(33,0).paint==112,"untagged soft ground without foliage wears on both peers")
+check(soft.paint==255 and guest.land(33,0).paint==255,"untagged soft ground without foliage wears on both peers")
 local road=host.land(35,0)
 road.terrain,road.depth=host.env.FieldGroundType.GRASS,0
 repeatPass(5,35,0)
@@ -516,12 +513,12 @@ do
     local _,_,_,d=wd.vehicle:updateTireTrackNode({wheel=wd.wheel,linkNode=wd.wheel.repr},true)
     check(d>.01,"AI renders enhanced tire impressions")
     travel(host,wd,6,false)
-    check(native.paint==32 and copy.paint==32,"AI paints light dirt on both peers")
+    check(native.paint==255 and copy.paint==255,"AI paints light dirt on both peers")
     local trailer=worker(host,51,0,true)
     local shrubs=host.plant(51,0,5,4)
     local clientShrubs=guest.plant(51,0,5,4)
     travel(host,trailer,20,false)
-    check(shrubs[5][1]==0 and clientShrubs[5][1]==0 and shrubs.paint==112 and clientShrubs.paint==112,
+    check(shrubs[5][1]==0 and clientShrubs[5][1]==0 and shrubs.paint==255 and clientShrubs.paint==255,
         "AI trailer wheels wear decorative foliage and form established paths")
     root.ai=false
     travel(host,wd,1,true)
@@ -598,12 +595,12 @@ for _,stage in ipairs({{4,0,1},{9,0,1},{10,32,2},{14,32,2},{15,72,3},{19,72,3},{
     travel(sim,wd,stage[1],false)
     sim.t.months=.99
     sim.t:maintenance()
-    check(field[2][1]==0 and field.paint==stage[2],"retain stage until due at "..stage[1].." passes")
+    check(field[2][1]==0 and sim.t.cells[0].paint==stage[2] and field.paint==(stage[2]>0 and 255 or 0),"retain stage until due at "..stage[1].." passes")
     for month=1,stage[3]-1 do
         sim.t.months=month
         sim.t:maintenance()
         local expected=({0,32,72})[stage[3]-month]
-        check(field.paint==expected and field[2][1]==0,"reverse wear at "..stage[1].." passes, month "..month)
+        check(sim.t.cells[0].paint==expected and field.paint==(expected>0 and 255 or 0) and field[2][1]==0,"reverse wear at "..stage[1].." passes, month "..month)
     end
     sim.t.months=stage[3]
     sim.t:maintenance()
@@ -620,7 +617,7 @@ do
     travel(sim,wd,1,false)
     sim.t.months=1.5
     sim.t:maintenance()
-    check(area.paint==32,"fresh AI traffic postpones off-field recovery")
+    check(area.paint==255,"fresh AI traffic postpones off-field recovery")
     sim.t.months=1.75
     sim.t:maintenance()
     check(area.paint==0 and area[2][1]==0,"AI traffic restarts the monthly timer")
@@ -646,7 +643,7 @@ do
     travel(sim,worker(sim,0,0,false),10,false)
     calendar.currentDay=3
     sim.t:update(16)
-    check(area.paint==32,"light dirt remains until three days elapse")
+    check(area.paint==255,"light dirt remains until three days elapse")
     calendar.currentDay=4
     sim.t:update(16)
     check(area.paint==0 and area[2][1]==0 and area.erases==1,"light dirt clears tracks after one three-day month")
@@ -665,14 +662,14 @@ do
     travel(sim,worker(sim,0,0,false),20,false)
     sim.t.months=2.6
     sim.t:maintenance()
-    check(area.paint==32 and sim.t.cells[0].n==10 and sim.t:save(),"time skip saves the intermediate stage")
+    check(area.paint==255 and sim.t.cells[0].n==10 and sim.t:save(),"time skip saves the intermediate stage")
     local reload=machine(true,saved)
     local t=reload.t
     local spot=reload.plant(0,0,2,0)
     spot.paint=area.paint
     check(t.cells[0].n==10 and t.cells[0].paint==32 and t.marks[0]==10,"reload keeps reduced wear and tread strength")
     t.months=2.99; t:maintenance()
-    check(spot.paint==32,"no early change after reload")
+    check(spot.paint==255,"no early change after reload")
     t.months=3; t:maintenance()
     check(spot.paint==0 and spot[2][1]==0 and t.cells[0].n==4,"reload preserves fractional months")
     t.months=4; t:maintenance()
@@ -687,11 +684,11 @@ do
     travel(sim,wd,25,false)
     t.months=1.5
     travel(sim,wd,1,false)
-    check(spot.paint==72 and t.cells[0].n==16,"new traffic uses the reduced stage before the next sweep")
+    check(spot.paint==255 and t.cells[0].n==16,"new traffic uses the reduced stage before the next sweep")
     t.months=2.49; t:maintenance()
-    check(spot.paint==72,"resumed traffic resets the monthly timer")
+    check(spot.paint==255,"resumed traffic resets the monthly timer")
     travel(sim,wd,4,false)
-    check(spot.paint==112 and t.cells[0].n==20,"traffic can rebuild established dirt")
+    check(spot.paint==255 and t.cells[0].n==20,"traffic can rebuild established dirt")
     t.months=6.5
     travel(sim,wd,1,false)
     check(spot.paint==0 and spot[2][1]==5 and t.cells[0].n==1,"new pass starts fresh after four idle months")
@@ -720,9 +717,9 @@ do
 end
 
 -- Regression: visible dirt after grass returns. Compare the actual weights,
--- including original dirt and four different blends in a single cell.
+-- including original dirt and distinct materials in a single cell.
 local function mixed()
-    return {{[2]=255},{[1]=13,[2]=204,[3]=38},{[2]=75,[3]=180},{[1]=255}}
+    return {{[2]=255},{[3]=255},{[2]=255},{[1]=255}}
 end
 local function matchesTexture(spot,expected,tolerance)
     for i,weights in ipairs(expected) do
@@ -740,8 +737,8 @@ do
     check(T.cells[key].original==T.cells[key].lastPaint and T.cells[key].original and matchesTexture(source,mixed()),"guard original surface before painting")
     repeatPass(1,70,0)
     local original=T.cells[key].original
-    check(original and source.layers[1][1]==32 and source.layers[2][1]>32,
-        "light dirt retains natural dirt as part of the blend")
+    check(original and source.layers[1][1]==255 and source.layers[2][1]==255,
+        "first stage paints a single full dirt layer")
     local light=clone(source.layers)
     repeatPass(5,70,0)
     local moderate=clone(source.layers)
@@ -753,7 +750,7 @@ do
         T.months=start+month
         for tick=1,10 do T:maintenance(); T:network(100) end
         check(matchesTexture(source,expected) and matchesTexture(copy,expected),
-            "host and guest restore all four blends at month "..month)
+            "host and guest restore all four materials at month "..month)
         if month==3 then
             check(source[2][1]==0 and T.cells[key].original==original,"texture restored before vegetation")
         end
@@ -812,23 +809,17 @@ do
     local resumed=machine(true,saved)
     check(matchesTexture(resumed.land(0,0),mixed()) and not resumed.t.cells[0],"reload retries a failed texture restoration")
 end
-for _,mode in ipairs({"oneTexel","normalized","independent","halfScale","shortBrush"}) do
+for _,mode in ipairs({"oneTexel","normalized"}) do
     local sim=machine(true,{})
     local spot=sim.plant(0,0,2,5)
+    local wd=worker(sim,0,0,false)
     sim.env[mode]=true
     spot.layers=mixed()
-    if mode=="shortBrush" then
-        for i=1,4 do spot.layers[i]={[1]=174,[2]=57,[3]=3,[4]=21} end
-    end
-    if mode=="halfScale" then
-        sim.env.full=128
-        for i=1,4 do spot.layers[i]={[2]=96,[3]=32} end
-    end
     local before=clone(spot.layers)
     travel(sim,worker(sim,0,0,false),20,false)
     check(sim.t.cells[0].paint==112 and not matchesTexture(spot,before),"dirt on "..mode.." surface")
     sim.t.months=4; sim.t:maintenance()
-    check(matchesTexture(spot,before,mode=="shortBrush" and 2) and not sim.t.cells[0],"full restoration on "..mode.." surface")
+    check(matchesTexture(spot,before) and not sim.t.cells[0],"full restoration on "..mode.." surface")
 end
 do
     local sim=machine(true,{})
@@ -876,76 +867,6 @@ do
         "verify interrupted paint on reload before releasing the record")
 end
 
--- One map-wide base. Soil comes only from the original point under the tire.
-do
-    local terrain={
-        names={"darkClay01","terreRouge","prairie","terreBrune","gravel","SOL"},
-        mappings={dirt={layerName="SOL"},dirt2={layerName="terreBrune"},gravel={layerName="gravel"}},
-        children={1,0}
-    }
-    local saved={}
-    local sim=machine(true,saved,terrain)
-    local visitor=machine(false,{},terrain)
-    local t=sim.t
-    check(t.world.dirt==1 and t.world.soils[0] and t.world.soils[3],"mapped composite and custom soil names")
-    local field=sim.plant(0,0,2,5)
-    local copy=visitor.plant(0,0,2,5)
-    local baseline={{[2]=191,[3]=64},{[2]=191,[0]=64},{[2]=255},{[2]=191,[4]=64}}
-    field.layers,copy.layers=clone(baseline),clone(baseline)
-    stream(sim.env); stream(visitor.env)
-    t.net.peers[client]={}
-    sim.env.g_server.broadcastEvent=function(_,event)
-        local s={}
-        event:writeStream(s,client)
-        visitor.env.DTDFrameEvent.emptyNew():readStream(s,server)
-        assert(#s==0)
-    end
-    local wd=worker(sim,0,0,false)
-    local stages={}
-    for _,stage in ipairs({{10,32},{5,72},{5,112}}) do
-        travel(sim,wd,stage[1],false)
-        local amount=stage[2]
-        local layers=field.layers
-        local base=amount/4
-        check(t.cells[0].paint==amount and math.abs(layers[1][1]-base)<=1 and math.abs(layers[2][1]-base)<=1,
-            "adjacent brown soil and clay share a 25 percent dirt base at wear "..amount)
-        local localWeight=math.floor(64*(255-amount)/255+.5)+amount*3/4
-        check(math.abs(layers[1][3]-localWeight)<=1 and math.abs(layers[2][0]-localWeight)<=1,
-            "local soil gets three quarters of added wear at "..amount)
-        check(layers[3][1]==amount and layers[4][1]==amount,
-            "pure grass and gravel traces add only mapped dirt at "..amount)
-        check(matchesTexture(copy,layers),"guest receives map and local blend at "..amount)
-        stages[amount]=clone(layers)
-    end
-    assert(t:save())
-    local reload=machine(true,saved,terrain)
-    for month,expected in ipairs({stages[72],stages[32],baseline,baseline}) do
-        reload.t.months=month
-        reload.t:maintenance()
-        check(matchesTexture(reload.land(0,0),expected),"local wear after reload and month "..month)
-    end
-    check(not reload.t.cells[0] and reload.land(0,0)[2][1]==5,"local blend and plants fully recover")
-    local adjacent=sim.plant(1,0,2,5)
-    adjacent.layers={{[2]=243,[3]=12},{[2]=242,[3]=13},{[2]=127,[0]=32,[3]=96},{[2]=255}}
-    travel(sim,worker(sim,1,0,false),10,false)
-    check(adjacent.layers[1][1]==32 and math.abs(adjacent.layers[2][1]-8)<=1,
-        "ignore local soil below five percent of the sample")
-    check(math.abs(adjacent.layers[3][0]-34)<=1 and math.abs(adjacent.layers[3][3]-102)<=1,
-        "local share proportional to original clay and brown soil")
-    check(adjacent.layers[4][1]==32,"no spread from a neighboring worn path")
-    local mixedSoil=sim.plant(2,0,2,5)
-    local natural={{[1]=64,[2]=127,[3]=64},{[1]=255},{[2]=255},{[3]=255}}
-    mixedSoil.layers=clone(natural)
-    travel(sim,worker(sim,2,0,false),10,false)
-    local row=mixedSoil.layers[1]
-    check(math.abs(row[1]-76)<=1 and math.abs(row[3]-68)<=1 and math.abs(row[2]-111)<=1,
-        "naturally present map dirt shares the local portion with an equal weight of brown soil")
-    check(mixedSoil.layers[2][1]==255 and mixedSoil.layers[3][1]==32 and mixedSoil.layers[4][1]==8,
-        "each tire sample uses only its own original soil")
-    t.months=2; t:maintenance()
-    check(matchesTexture(mixedSoil,natural),"mixed soils recover to their original weights")
-end
-
 do
     local terrain={
         names={"grassDirtPatchyDry01","mudLight01","grass","mudTracks01","roadDirt","MUDLIGHT"},
@@ -978,9 +899,9 @@ do
     travel(sim,wd,4,false)
     check(spot[2][1]==0 and sim.env.writes==0,"vegetation clears before dirt painting")
     travel(sim,wd,6,false)
-    check(spot.paint==32 and sim.env.lastLayer==1,"paint dirt last when inactive layers return nil")
+    check(spot.paint==255 and sim.env.lastLayer==1,"paint dirt last when inactive layers return nil")
     travel(sim,wd,10,false)
-    check(spot.paint==112 and sim.t.cells[0].paint==112,"sparse readings still reach heavy dirt")
+    check(spot.paint==255 and sim.t.cells[0].paint==112,"sparse readings still reach heavy dirt")
     sim.t.months=4;sim.t:maintenance()
     check(spot.paint==0 and spot[2][1]==5 and not sim.t.cells[0],"sparse weights restore cleanly")
     local incomplete=sim.plant(1,0,2,5)
@@ -1053,7 +974,7 @@ end
 -- vegetation loss and after the last dirt stage. No plant is generated on
 -- cleared land. Only new traffic can modify the replacement surface.
 do
-    local replacement={{[3]=255},{[2]=160,[3]=95},{[2]=125,[3]=130},{[3]=255}}
+    local replacement={{[3]=255},{[2]=255},{[2]=255},{[3]=255}}
     for _,passes in ipairs({1,3,4,9,10,14,15,19,20,25}) do
         local sim=machine(true,{})
         local t=sim.t
@@ -1069,7 +990,7 @@ do
         travel(sim,wd,8,false)
         check(matchesTexture(area,replacement) and sim.env.writes==writes,"no old paint before ten new passes after "..passes)
         travel(sim,wd,1,false)
-        check(area.paint==32 and t.cells[0].n==10,"new dirt on cleared player paint after "..passes)
+        check(area.paint==255 and t.cells[0].n==10,"new dirt on cleared player paint after "..passes)
         t.months=2; t:maintenance()
         check(matchesTexture(area,replacement) and area[2][1]==0 and not t.cells[0],
             "recover to player paint without old vegetation after "..passes)
@@ -1110,7 +1031,7 @@ do
     check(early.t.cells[0].n==9 and early.env.writes==0,"a failed read does not discard or advance a known baseline")
     early.env.getTerrainLayerAtWorldPos=reader
     travel(early,wd,1,false)
-    check(area.paint==32,"wear resumes after texture reads recover")
+    check(area.paint==255,"wear resumes after texture reads recover")
 end
 
 do
@@ -1130,7 +1051,7 @@ do
     travel(sim,wd,9,false)
     assert(visitor.t.marks[0])
     t:advance(6100); sim.drive(wd,16,false)
-    assert(spot.paint==32 and copy.paint==0)
+    assert(spot.paint==255 and copy.paint==0)
     local new={{[3]=255},{[3]=255},{[3]=255},{[3]=255}}
     spot.layers,copy.layers=clone(new),clone(new)
     spot.paint=0
@@ -1138,7 +1059,7 @@ do
     check(not visitor.t.marks[0] and matchesTexture(copy,new) and not t.cells[0],
         "a queued paint update cannot overwrite newer landscaping")
     travel(sim,wd,10,false)
-    check(copy.paint==32 and spot.paint==32,"players can wear the replacement surface again")
+    check(copy.paint==255 and spot.paint==255,"players can wear the replacement surface again")
     spot.layers,copy.layers=mixed(),mixed()
     t:maintenance(); t:network(100)
     check(not visitor.t.marks[0] and matchesTexture(copy,mixed()),"guest drops old tread state after idle repaint")
@@ -1210,7 +1131,7 @@ do
         if n>20 then assert(near(depth,.012)) end
         assert(t.marks[0]==math.min(20,n) and visitor.t.marks[0]==t.marks[0])
         assert(sim.land(0,0)[2][1]==(n<4 and 5 or 0))
-        assert(sim.land(0,0).paint==(n<10 and 0 or n<15 and 32 or n<20 and 72 or 112))
+        assert(sim.land(0,0).paint==(n<10 and 0 or 255))
         check(matches(tractor,opacity,blend,depth) and matches(viewer,opacity,blend,depth),
             "host and guest use the correct color blend, opacity and depth on pass "..n)
         if n<=3 or n==5 or n==13 or n==20 then
@@ -1328,7 +1249,7 @@ do
     t.net.peers[client]={}
     sim.env.g_server.broadcastEvent=connect(visitor)
     local key=t.id(-1,-1)
-    local original={{[2]=191,[3]=64},{[2]=127,[0]=32,[3]=96},{[2]=255},{[2]=243,[3]=12}}
+    local original={{[3]=255},{[3]=255},{[3]=255},{[3]=255}}
     sim.land(-1,-1).layers=clone(original)
     visitor.land(-1,-1).layers=clone(original)
     local wd=worker(sim,-1,-1,false)
@@ -1346,23 +1267,17 @@ do
         return math.abs(cr-r)<.0005 and math.abs(cg-g)<.0005 and math.abs(cb-b)<.0005 and mix==blend and alpha==.1
     end
     local function correct(w)
-        -- A 72-unit stroke splits its 54 local units into 14 and 40.
-        local clay=t.cells[key] and t.cells[key].paint==72 and 14/72 or 3/16
-        -- Brown, mixed clay/brown, pure grass and below-threshold soil.
-        return sample(w,-.375,-.375,.3,.125,.0625,.2)
-            and sample(w,-.375,-.125,.3+.2*clay,.125+.2*clay,.0625+.15*clay,.2)
-            and sample(w,-.125,-.375,.6,.2,.1,.2)
-            and sample(w,-.125,-.125,.6,.2,.1,.2)
+        return sample(w,-.375,-.375,.2,.1,.05,.2) and sample(w,-.125,-.125,.2,.1,.05,.2)
     end
     a.vehicle.lastSpeedReal,b.vehicle.lastSpeedReal=.01,.01
     check(correct(a) and correct(b) and not t.cells[key] and not visitor.t.marks[key],
-        "first render before host sampling uses the same four soil mixtures without recording wear")
+        "first render before host sampling uses the selected soil without recording wear")
     a.vehicle.lastSpeedReal,b.vehicle.lastSpeedReal=0,0
     local last=0
     for _,n in ipairs({1,2,3,4,9,10,15,20}) do
         travel(sim,wd,n-last,false)
         last=n
-        check(correct(a) and correct(b),"host and guest use local wear colors at all four tire samples on pass "..n)
+        check(correct(a) and correct(b),"host and guest use local wear colors on both tire samples on pass "..n)
         if n==9 then check(sim.env.writes==0,"early tire colors require no dirt stroke") end
     end
     check(sim.env.sceneReads==1 and sim.env.sceneClosed and visitor.env.sceneReads==1 and visitor.env.sceneClosed,
@@ -1370,10 +1285,10 @@ do
     local late=machine(false,{})
     local peer={getIsServer=client.getIsServer,sendEvent=connect(late)}
     sim.env.DTDJoinEvent.emptyNew():run(peer); t:network(100)
-    check(correct(view(late)),"late join receives all four local tread colors")
+    check(correct(view(late)),"late join receives the selected local tread color")
     assert(t:save())
     local loaded=machine(true,saved,terrain)
-    check(correct(view(loaded)),"load derives color from original samples without storing extra color data")
+    check(correct(view(loaded)),"load derives color from the saved soil without storing extra color data")
     for month=1,3 do
         t.months=month; t:maintenance(); t:network(100)
         if month<3 then check(correct(a) and correct(b),"recovery retains soil colors at month "..month) end
@@ -1414,7 +1329,7 @@ do
     broken.sceneType="float"
     local unknown=machine(true,{},broken)
     travel(unknown,worker(unknown,0,0,false),10,false)
-    check(unknown.env.sceneClosed and unknown.land(0,0).paint==32 and sample(view(unknown),.125,.125,1,1,1,.2),
+    check(unknown.env.sceneClosed and unknown.land(0,0).paint==255 and sample(view(unknown),.125,.125,1,1,1,.2),
         "missing map RGB keeps 20% wheel tint and normal wear")
 end
 
@@ -1463,7 +1378,7 @@ do
             sim.t:pass(0,0,{},false)
             sim.t:network(100)
             local stage=n>=maximum and 112 or n>=medium and 72 or n>=light and 32 or 0
-            assert(c.paint==stage and v.paint==stage and sim.t.cells[0].paint==stage,msg.." pass "..n)
+            assert(c.paint==(stage>0 and 255 or 0) and v.paint==c.paint and sim.t.cells[0].paint==stage,msg.." pass "..n)
             assert(c[5][1]==(n<4 and 13 or 0) and c[5][1]==v[5][1])
             assert(visitor.t.remoteSoftness[0]==s and visitor.t.marks[0]==math.min(n,maximum))
             if depths[n] then
@@ -1476,7 +1391,7 @@ do
                 check(reload.t.cells[0].n==26 and reload.t.cells[0].softness==s and reload.t.marks[0]==26,
                     "save above legacy counter limit"..msg)
                 for _=27,maximum do reload.t:pass(0,0,{},false) end
-                check(reload.land(0,0).paint==112,"resume firm soil wear"..msg)
+                check(reload.land(0,0).paint==255,"resume firm soil wear"..msg)
             end
         end
         check(sim.t:save() and sim.t.cells[0].softness==s,"preserve first surface"..msg)
@@ -1493,7 +1408,7 @@ do
             assert((t.cells[0] and t.cells[0].n or 0)==n)
             assert((late.t.marks[0] or 0)==(month<3 and n or 0))
             assert(late.t.remoteSoftness[0]==(month<3 and s or nil))
-            assert(reload.land(0,0).paint==({72,32,0,0})[month])
+            assert(reload.land(0,0).paint==({255,255,0,0})[month])
             assert(late.land(0,0)[5][1]==(month==4 and 13 or 0))
         end
         check(reload.land(0,0)[5][1]==13 and late.land(0,0).erases==1,"reverse recovery"..msg)
@@ -1566,6 +1481,299 @@ do
     for i=1,3 do
         for _=1,10 do solid.t:pass(i,0,{},false) end
         check(solid.land(i,0)[5][1]==8 and not solid.t.cells[solid.t.id(i,0)],"exclude field boundary, field or crop "..i)
+    end
+end
+
+-- A pair of synthetic contact nodes exercises the actual runtime callback.
+do
+    local function axle(sim,left,right,j)
+        local a=sim.vehicle(true,left*.5+.25,j*.5+.25)
+        local b=sim.vehicle(true,right*.5+.25,j*.5+.25)
+        b.vehicle=a.vehicle
+        a.wheel.isLeft,b.wheel.isLeft=true,false
+        a.wheel.physics.width,b.wheel.physics.width=.4,.4
+        a.vehicle.spec_wheels={wheels={a.wheel,b.wheel}}
+        return function(count,reverse)
+            for n=1,count do
+                sim.t:advance(6100)
+                sim.drive(reverse and b or a,16,true)
+                sim.drive(reverse and a or b,16,true)
+                sim.t:network(100)
+            end
+        end,a,b
+    end
+    local function mirror(sim,m)
+        stream(m.env)
+        stream(sim.env)
+        local function send(_,event)
+            local s={}
+            event:writeStream(s,client)
+            m.env.DTDFrameEvent.emptyNew():readStream(s,server)
+            assert(#s==0)
+            frames=frames+1
+        end
+        local peer={getIsServer=client.getIsServer,sendEvent=send}
+        sim.peer=peer
+        sim.env.g_server.broadcastEvent=send
+        sim.env.DTDJoinEvent.emptyNew():run(peer)
+        sim.t:network(100)
+    end
+    local function pattern(sim,j,first,last,step)
+        local result=""
+        for i=first,last,step or 1 do
+            result=result..(sim.land(i,j).paint==255 and "#" or ".")
+        end
+        return result
+    end
+    local function advanceMonths(sim,value)
+        sim.t.months=value
+        for i=1,math.max(5,math.ceil(#sim.t.order/8)+2) do sim.t:maintenance(); sim.t:network(100) end
+    end
+
+    local saved={}
+    local sim,m=machine(true,saved),machine(false,{})
+    for i=-4,4 do sim.plant(i,0,2,6); m.plant(i,0,2,6) end
+    mirror(sim,m)
+    local drive= axle(sim,-2,2,0)
+    local function roadIs(test,expected)
+        local actual=pattern(test,0,-4,4)
+        assert(actual==expected,actual.." expected "..expected)
+        return true
+    end
+    for _,row in ipairs({{9,"........."},{1,"..#...#.."},{5,"..#####.."},{5,".#######."}}) do
+        drive(row[1],row[2]=="..#####..")
+        check(roadIs(sim,row[2]) and roadIs(m,row[2]),"binary paired tire pattern "..row[2])
+    end
+    for i=-3,3 do
+        local direct=math.abs(i)==2
+        local k=sim.t.id(i,0)
+        check(sim.land(i,0)[2][1]==(direct and 0 or 6) and m.land(i,0)[2][1]==sim.land(i,0)[2][1]
+            and sim.t.cells[k].n==(direct and 20 or 0) and m.t.marks[k]==(direct and 20 or nil),
+            "expansion leaves grass, marks and passes independent at "..i)
+    end
+    assert(sim.t:save())
+    local reload,late=machine(true,saved),machine(false,{})
+    late.plant(-2,0,2,6);late.plant(2,0,2,6)
+    mirror(reload,late)
+    check(roadIs(late,".#######.") and not late.t.marks[0] and not reload.t.marks[0],"join snapshot includes texture-only cells")
+    for month,expected in ipairs({"..#####..","..#...#..",".........","........."}) do
+        advanceMonths(reload,month)
+        check(roadIs(reload,expected) and roadIs(late,expected),"reverse road width after reload, month "..month)
+    end
+    check(#reload.t.order==0 and #late.env.erased==2 and late.land(-2,0)[2][1]==6,"complete recovery retires width records")
+    local wide=machine(true,{})
+    axle(wide,-5,5,0)(20)
+    check(pattern(wide,0,-6,6)==".#.........#.","wide implements do not paint a corridor")
+    local blocked=machine(true,{})
+    blocked.plant(0,0,3,7).ground=2
+    axle(blocked,-2,2,0)(20)
+    check(roadIs(blocked,"..#...#..") and blocked.land(0,0)[3][1]==7,"do not bridge a field")
+    local pavement=machine(true,{})
+    pavement.land(3,0).material=7
+    axle(pavement,-2,2,0)(20)
+    check(roadIs(pavement,".######.."),"protect pavement on one shoulder")
+    local airborne=machine(true,{})
+    local move,_,lifted=axle(airborne,-2,2,0)
+    lifted.wheel.physics.contact=0
+    move(20)
+    check(roadIs(airborne,"..#......"),"one raised wheel cannot form a road")
+    local crossing=machine(true,{})
+    axle(crossing,-2,2,0)(20)
+    local trace=worker(crossing,0,0,false)
+    crossing.t.months=.5
+    travel(crossing,trace,20,false)
+    advanceMonths(crossing,2)
+    check(roadIs(crossing,"..#.#.#.."),"direct wear survives recovery of an older center")
+    advanceMonths(crossing,4.5)
+    check(roadIs(crossing,".........") and #crossing.t.order==0,"overlap returns to the original surface")
+    local edited=machine(true,{})
+    axle(edited,-2,2,0)(20)
+    local pos=edited.land(0,0)
+    pos.layers,pos.paint={{[3]=255},{[3]=255},{[3]=255},{[3]=255}},0
+    advanceMonths(edited,4)
+    check(pos.layers[1][3]==255 and not edited.t.cells[0],"landscaping survives center recovery")
+    local shared=machine(true,{},{span=2})
+    local trip=axle(shared,-2,2,0)
+    trip(20)
+    check(pattern(shared,0,-4,4,2)=="#####","one metre texture grid covers the center and both shoulders")
+    advanceMonths(shared,1)
+    check(pattern(shared,0,-4,4,2)==".###.","shared shoulder vertices recover first")
+    advanceMonths(shared,2)
+    check(pattern(shared,0,-4,4,2)==".#.#.","shared center recovers second")
+    advanceMonths(shared,4)
+    check(pattern(shared,0,-4,4,2)=="....." and #shared.t.order==0,"one metre grid fully restores")
+    local twin=machine(true,{},{span=2})
+    travel(twin,worker(twin,0,0,false),20,false)
+    twin.t.months=.5
+    travel(twin,worker(twin,-1,0,false),20,false)
+    advanceMonths(twin,3)
+    check(twin.land(0,0).paint==255 and twin.t.cells[twin.t.id(-1,0)].original=="2:255","shared vertex preserves original across neighboring tires")
+    advanceMonths(twin,4.5)
+    check(twin.land(0,0).paint==0 and #twin.t.order==0,"last occupant releases shared paint")
+
+    -- Move both contacts between frames. Exercise interpolation in both
+    -- directions and shared paint vertices at negative coordinates.
+    for _,span in ipairs({1,2}) do
+        local road=machine(true,{},{span=span})
+        local _,l,r=axle(road,-2,2,-8)
+        for n=1,20 do
+            road.t:advance(6200)
+            for j=-8,8,2 do
+                local z=(n%2==0 and -j or j)*.5+.25
+                l.wheel.repr.z,r.wheel.repr.z=z,z
+                road.t:advance(120)
+                road.drive(l,16,true)
+                road.drive(r,16,true)
+            end
+        end
+        for j=-8,8,span do
+            local p=pattern(road,j,-4,4,span)
+            assert(p==(span==1 and ".#######." or "#####"),j.." "..p)
+        end
+        check(true,"moving axle produces a continuous road at grid span "..span)
+        advanceMonths(road,4)
+        for j=-8,8,span do assert(not pattern(road,j,-4,4,span):find("#")) end
+        check(#road.t.order==0,"moving axle fully recovers at grid span "..span)
+    end
+    local curved=machine(true,{})
+    local diagonal,dl,dr=axle(curved,-1,1,0)
+    dl.wheel.repr.z,dr.wheel.repr.z=-.25,.75
+    curved.env.localDirectionToWorld=function() return .70710678,0,.70710678 end
+    diagonal(20,true)
+    check(curved.land(0,0).paint==255 and curved.land(2,2).paint==255
+        and curved.land(-2,-2).paint==255 and curved.land(3,3).paint==0,"diagonal axle follows vehicle orientation")
+    local unequal=machine(true,{})
+    unequal.land(-2,0).depth=.4
+    local moveMixed=axle(unequal,-2,2,0)
+    moveMixed(15)
+    check(roadIs(unequal,"..#...#.."),"both tires must reach medium on different materials")
+    moveMixed(5)
+    check(roadIs(unequal,"..#####.."),"slower wheel controls expansion at mixed softness")
+    moveMixed(4)
+    check(roadIs(unequal,".#######."),"both tires reach heavy on different materials")
+    local timed=machine(true,{})
+    local runs=axle(timed,-2,2,0)
+    runs(20)
+    advanceMonths(timed,1.25)
+    runs(1,true)
+    advanceMonths(timed,2.1)
+    check(roadIs(timed,"..#####.."),"fresh medium traffic renews the center")
+    advanceMonths(timed,2.25)
+    check(roadIs(timed,"..#...#.."),"renewed center expires on its own date")
+    local old={}
+    local legacy=machine(true,old)
+    legacy.plant(0,0,2,5)
+    travel(legacy,worker(legacy,0,0,false),20,false)
+    assert(legacy.t:save())
+    local xml=old[legacy.t:historyPath()]
+    xml["trails#format"]=6
+    xml["trails.cell(0)#soil"]=nil
+    xml["trails.cell(0)#data"]="0 0 -1 20 0 0 0 15 1"
+    local converted=machine(true,old)
+    check(converted.t.cells[0].paint==112 and converted.t.cells[0].soil==1 and converted.env.writes==0,
+        "migrate old full paint with a zero stage without painting on load")
+    advanceMonths(converted,3)
+    check(converted.land(0,0).paint==0 and (not converted.land(0,0)[2] or converted.land(0,0)[2][1]==0),"migrated dirt returns to original before grass")
+    advanceMonths(converted,4)
+    check(converted.land(0,0)[2][1]==5 and not converted.t.cells[0],"migrated grass recovers last")
+    local terrain={names={"darkClay01","terreRouge","prairie","terreBrune","gravel","SOL"},
+        mappings={dirt={layerName="SOL"},dirt2={layerName="terreBrune"}},children={1,0},
+        scene={{"terreBrune","0.2 0.1 0.05 1 1 6"},{"darkClay01","0.4 0.3 0.2 1 1 6"},{"terreRouge","0.6 0.2 0.1 1 1 6"}}}
+    local function layer(sim,i,id)
+        local c=sim.land(i,0)
+        c.layers={{[id]=255},{[id]=255},{[id]=255},{[id]=255}}
+    end
+    local backup={}
+    local soil,guest=machine(true,backup,terrain),machine(false,{},terrain)
+    mirror(soil,guest)
+    local t=soil.t
+    local function selected(i) return t.cells[t.id(i,0)].soil end
+    layer(soil,2,3)
+    local go,left,right=axle(soil,-2,2,0)
+    go(20)
+    check(selected(-2)==3 and selected(2)==3 and selected(0)==3,"opposite tire beats default and supplies center")
+    check(soil.land(-3,0).layers[1][3]==255 and guest.land(0,0).layers[1][3]==255,"same soil on road edge and guest")
+    local root=left.vehicle
+    local trailer=soil.vehicle(true,51.25,.25)
+    function trailer.vehicle:getRootVehicle() return root end
+    travel(soil,trailer,1,false)
+    check(selected(102)==3 and t.soilMemory[root].i==2,"attachment shares memory at exactly 50 metres")
+    local _,_,_,depth,_,_,blend=trailer.vehicle:updateTireTrackNode({wheel=trailer.wheel,linkNode=trailer.wheel.repr},true)
+    check(depth==.045 and blend==.2 and t:treadColors(t.id(102,0))==guest.t.remoteColors[t.id(102,0)],"remembered soil colors first pass on both peers")
+    t:pass(103,0,root,false)
+    check(selected(103)==1 and not t.soilMemory[root],"memory expires beyond 50 metres without chaining")
+    t:pass(90,0,root,false)
+    check(selected(90)==1,"returning to the radius does not revive an expired sample")
+    layer(soil,85,0)
+    t:pass(85,0,root,false)
+    t:pass(83,0,root,false)
+    check(selected(85)==0 and selected(83)==0,"zero is a valid remembered soil layer")
+    t:pass(82,0,{},false)
+    check(selected(82)==1,"second vehicle has independent memory")
+    t:advance(6100)
+    t:pass(-2,0,root,false)
+    check(selected(-2)==3 and t.soilMemory[root].i==85,"existing road wins without adopting mod paint")
+    layer(soil,80,4)
+    t:pass(80,0,root,false)
+    check(selected(80)==0 and t.soilMemory[root].i==85,"gravel does not refresh memory")
+    assert(t:save())
+    local back=machine(true,backup,terrain)
+    check(back.t.cells[back.t.id(-2,0)].soil==3 and not next(back.t.soilMemory),"save soil selection but discard vehicle memory")
+    local noDefault=clone(terrain)
+    noDefault.mappings.dirt={layerName="missing"}
+    local natural=machine(true,{},noDefault)
+    layer(natural,2,3)
+    axle(natural,-2,2,0)(15)
+    check(not natural.t.world.dirt and natural.land(0,0).layers[1][3]==255,"natural soil works without default dirt")
+end
+
+-- Regression from the four-cell aspen. A partial hit can finish one
+-- matching neighbor. Each extra removal records its own reversible patch.
+do
+    local saved={}
+    local sim,copy=machine(true,saved),machine(false,{})
+    local t=sim.t
+    stream(sim.env);stream(copy.env)
+    t.net.peers[client]={}
+    sim.env.g_server.broadcastEvent=function(_,event)
+        local s={}
+        event:writeStream(s,client)
+        copy.env.DTDFrameEvent.emptyNew():readStream(s,server)
+        assert(#s==0)
+        frames=frames+1
+    end
+    for _,m in ipairs({sim,copy}) do
+        for _,p in ipairs({{0,0},{1,0},{2,0},{1,1},{-1,0},{0,-1}}) do m.plant(p[1],p[2],5,13) end
+        m.plant(0,1,5,12)
+        m.plant(-1,0,1,6)
+        m.land(0,-1).ground=3
+    end
+    travel(sim,worker(sim,0,0,false),3,false)
+    check(sim.land(1,0)[5][1]==13,"no early adjacent removal")
+    travel(sim,worker(sim,0,0,false),1,false)
+    for _,m in ipairs({sim,copy}) do
+        check(m.land(0,0)[5][1]==0 and m.land(1,0)[5][1]==0 and m.land(-1,0)[5][1]==0,"matching cardinal neighbor removed")
+        check(m.land(2,0)[5][1]==13 and m.land(1,1)[5][1]==13,"no cascade or diagonal removal")
+        check(m.land(0,1)[5][1]==12 and m.land(0,-1)[5][1]==13 and m.land(-1,0)[1][1]==6,"different state, field and adjacent grass intact")
+    end
+    check(t.cells[t.id(1,0)].n==0 and not t.marks[t.id(1,0)] and t:save(),"adjacent damage never counts as a pass")
+    local back=machine(true,saved)
+    back.t.months=1
+    back.t:maintenance()
+    check(back.land(1,0)[5][1]==13 and not back.t.cells[t.id(1,0)],"adjacent restoration survives reload")
+    t.months=1
+    t:maintenance()
+    t:network(100)
+    check(copy.land(1,0)[5][1]==13 and not copy.t.marks[t.id(1,0)],"guest receives adjacent recovery")
+    local worn=machine(true,{})
+    worn.plant(0,0,5,13)
+    worn.plant(1,0,5,13)
+    travel(worn,worker(worn,0,0,false),20,false)
+    for month=1,4 do
+        worn.t.months=month
+        worn.t:maintenance()
+        check(worn.land(1,0)[5][1]==(month<4 and 0 or 13) and not worn.t.marks[t.id(1,0)],
+            "adjacent plant follows the worn tire line through month "..month)
     end
 end
 

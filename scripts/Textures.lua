@@ -123,7 +123,6 @@ local function layerPalette(xml)
 end
 
 local function loadColors(self,w)
-    if not w.dirt then return end
     if not self.palette then
         local file=g_currentMission.dtdSceneFilename
         local colors
@@ -154,6 +153,9 @@ local function loadColors(self,w)
 end
 
 function T:mapTextures(w)
+    -- Standard 1 m maps share one vertex across four half-metre cells.
+    -- Use independent cells when the grid is smaller or unknown.
+    w.span=getTerrainHeightmapUnitSize and getTerrainHeightmapUnitSize(w.root)==1 and 2 or 1
     w.layers,w.layerNames,w.paintable={},{},{}
     w.groups,w.byLayerName,w.soils,w.dirt={},{},{},nil
     if not getTerrainNumOfLayers or not getTerrainLayerName then return end
@@ -174,7 +176,7 @@ function T:mapTextures(w)
     if w.dirt then
         print(string.format("[DTD] Map dirt %s (layer %d), %d readable layer candidates",w.layerNames[w.dirt+1],w.dirt,#w.layers))
     else
-        print("[DTD] No suitable map dirt layer. Vegetation wear remains active.")
+        print("[DTD] No map dirt fallback. Only observed soils can paint.")
     end
 end
 
@@ -238,6 +240,7 @@ local function read(self,c,only)
                 maxWeight=math.max(maxWeight,value)
                 row[#row+1],row[#row+2]=id,value
                 total=total+value
+                if value==255 then break end
             end
         end
         if total==0 then return nil,"no nonzero layer weights" end
@@ -253,35 +256,6 @@ local function read(self,c,only)
     return samples
 end
 
-local function sum(row)
-    local total=0
-    for j=2,#row,2 do total=total+row[j] end
-    return total
-end
-
--- Allocate 75% of added wear to eligible soil under the tire and 25% to
--- map dirt. Use the original sample and ignore layers below five percent.
-local function wearWeights(w,row,total,amount)
-    local soil=0
-    for j=1,#row,2 do
-        if w.soils[row[j]] and row[j+1]*20>=total then soil=soil+row[j+1] end
-    end
-    if soil==0 then return {[w.dirt]=amount} end
-    local share=math.floor(amount*3/4+.5)
-    local weights={[w.dirt]=amount-share}
-    local accumulated,allocated=0,0
-    for j=1,#row,2 do
-        local id,value=row[j],row[j+1]
-        if w.soils[id] and value*20>=total then
-            accumulated=accumulated+value
-            local nextWeight=math.floor(accumulated*share/soil+.5)
-            weights[id]=(weights[id] or 0)+nextWeight-allocated
-            allocated=nextWeight
-        end
-    end
-    return weights
-end
-
 -- A uniform cell needs one packed Int32. A missing map color uses the
 -- native wheel RGB (-1). A field without a soil selection keeps blend zero.
 local SOIL_BLEND=.20
@@ -294,93 +268,69 @@ local function packColor(r,g,b)
     return channel(r)*1048576+channel(g)*1024+channel(b)
 end
 
-local function dirtColor(w)
-    local rgb=w.colors and w.colors[w.dirt]
+-- A selection is a map layer ID. Zero is a valid ID.
+function T:soilIn(snapshot)
+    if snapshot then
+        local id=tonumber(snapshot:match("^(%d+):255$"))
+        if id then return self.world.soils[id] and id or nil end
+    end
+    local rows=snapshot and unpackSamples(self.world,snapshot)
+    if not rows then return end
+    for _,row in ipairs(rows) do
+        if #row==2 and self.world.soils[row[1]] then return row[1] end
+    end
+end
+
+local memoryRadius=50/.5 -- half-metre cells
+function T:remembered(root,i,j)
+    local m=self.soilMemory[root]
+    if m and (i-m.i)^2+(j-m.j)^2<=memoryRadius^2 then return m.id end
+end
+
+function T:observe(root,c,snapshot)
+    -- Never extend the range by picking up our own applied dirt.
+    if not root or c.softness==T.plantsOnly or c.legacyPaint or c.unconfirmed
+        or (c.original and c.original~=snapshot) then return end
+    local id=self:soilIn(snapshot)
+    if id then self.soilMemory[root]={i=c.i,j=c.j,id=id} end
+    return id
+end
+
+local function tint(w,id)
+    local colors=w.colors or {}
+    local rgb=colors[id] or colors[w.dirt]
     if not rgb then return T.nativeTint end
     return packColor(rgb[1],rgb[2],rgb[3])
 end
 
-local function sampleColor(w,row,paint)
-    if not row then return dirtColor(w) end
-    local total=sum(row)
-    local amount=math.min(total,paint)
-    local r,g,b=0,0,0
-    -- Use the same layer allocation and rounding as the actual paint stroke.
-    for id,weight in pairs(wearWeights(w,row,total,amount)) do
-        if weight>0 then
-            local rgb=w.colors[id]
-            if not rgb then return dirtColor(w) end
-            r,g,b=r+rgb[1]*weight,g+rgb[2]*weight,b+rgb[3]*weight
-        end
-    end
-    return packColor(r/amount,g/amount,b/amount)
-end
-
 function T:treadColors(k)
     if not self.host then return self.remoteColors[k] end
-    local w,c=self.world,self.cells[k]
-    if not c or c.kind~="wild" then return end
-    if not w.colors or not w.colors[w.dirt] or not c.original then return dirtColor(w) end
-    local paint=c.paint>0 and c.paint or self.firstPaint
-    if c.tintPaint~=paint or c.tintPalette~=w.colors then
-        local original=unpackSamples(w,c.original)
-        if not original then return dirtColor(w) end
-        local colors={}
-        for i,row in ipairs(original) do colors[i]=sampleColor(w,row,paint) end
-        if colors[1]==colors[2] and colors[1]==colors[3] and colors[1]==colors[4] then
-            colors=colors[1]
-        end
-        c.tintColors,c.tintPaint,c.tintPalette=colors,paint,w.colors
-    end
-    return c.tintColors
+    local c=self.cells[k]
+    if c and c.kind=="wild" then return tint(self.world,c.soil) end
 end
 
 function T:treadColor(k,x,z,preview)
-    -- Same x-major order as offsets, including negative world coordinates.
-    local index=1+2*(math.floor(x*4)%2)+math.floor(z*4)%2
     local color
     if preview then
-        local w=self.world
-        if preview.index~=index then
-            -- Read only the sample under the tire before host confirmation.
-            local rows=w.colors and w.colors[w.dirt] and read(self,preview,index)
-            preview.color=sampleColor(w,rows and rows[index],self.firstPaint)
-            preview.index=index
+        if not preview.color then
+            local c=self.cells[k]
+            local id=c and c.soil
+            if not id then
+                local rows=read(self,preview,1)
+                local row=rows and rows[1]
+                id=row and #row==2 and self.world.soils[row[1]] and row[1]
+                    or (preview.opposite and self:oppositeSoil(nil,preview.opposite))
+                    or self:remembered(preview.root,preview.i,preview.j)
+            end
+            preview.color=tint(self.world,id)
         end
         color=preview.color
     else
-        local colors=self:treadColors(k)
-        color=type(colors)=="table" and colors[index] or colors
+        color=self:treadColors(k)
     end
     if color==nil then return nil,nil,nil,0 end
     if color==T.nativeTint then return nil,nil,nil,SOIL_BLEND end
     return math.floor(color/1048576)/1023,math.floor(color/1024)%1024/1023,color%1024/1023,SOIL_BLEND
-end
-
--- Derive every stage from the untouched surface, including natural dirt.
--- Rounding cumulative weights keeps the total constant.
-local function blend(w,original,strength)
-    if strength==0 then return original end
-    local samples={}
-    for i,row in ipairs(original) do
-        local total=sum(row)
-        local amount=math.min(total,strength)
-        local weights=wearWeights(w,row,total,amount)
-        local start,prev=0,0
-        for j=1,#row,2 do
-            start=start+row[j+1]
-            local nextWeight=math.floor(start*(total-amount)/total+.5)
-            weights[row[j]]=(weights[row[j]] or 0)+nextWeight-prev
-            prev=nextWeight
-        end
-        local target={}
-        for _,id in ipairs(w.layers) do
-            local value=weights[id]
-            if value and value>0 then target[#target+1],target[#target+2]=id,value end
-        end
-        samples[i]=target
-    end
-    return samples
 end
 
 local function same(a,b,tolerance)
@@ -395,67 +345,25 @@ local function same(a,b,tolerance)
     return true
 end
 
--- Rebuild from a full base coat. Later coats use the fraction of the
--- accumulated blend, so reducing dirt never depends on a zero-strength brush.
-local function write(self,c,target,current,direct,brushLimit,reverse)
-    local root=self.world.root
-    for i,row in ipairs(target) do
-        local x,y,z=position(self,c,i)
-        local full=math.min(brushLimit or 255,sum(row))
-        if direct then
-            -- Also support independent layer weights. Clear only extras.
-            local wanted={}
-            for j=1,#row,2 do wanted[row[j]]=true end
-            for j=1,#current[i],2 do
-                local id=current[i][j]
-                if not wanted[id] then setTerrainLayerAtWorldPos(root,id,x,y,z,0) end
-            end
-        end
-        -- A later grass coat can cover the dirt if the engine clamps the
-        -- paint strength. Finish with the actual dirt layer, regardless of ID.
-        local accumulated,dirt=0,self.world.dirt
-        local dirtValue
-        for index=1,#row,2 do
-            local j=reverse and #row-index or index
-            local value=row[j+1]
-            if row[j]==dirt then
-                dirtValue=value
-            else
-                accumulated=accumulated+value
-                if not direct then value=math.floor(full*value/accumulated+.5) end
-                setTerrainLayerAtWorldPos(root,row[j],x,y,z,value)
-            end
-        end
-        if dirtValue then
-            local value=direct and dirtValue or math.floor(full*dirtValue/(accumulated+dirtValue)+.5)
-            setTerrainLayerAtWorldPos(root,dirt,x,y,z,value)
-        end
+-- Every paint operation selects exactly one material per sample. Never
+-- approximate a saved multi-layer surface with a partial brush stroke.
+local function binary(rows)
+    for _,row in ipairs(rows) do
+        if #row~=2 or row[2]~=255 then return false end
     end
+    return true
 end
 
 local function apply(self,c,target,current)
     if same(target,current) then return current end
-    local w=self.world
-    write(self,c,target,current,false,w.brushLimit)
-    local result=read(self,c)
-    -- Normalized readers can hide a brush with a different maximum.
-    -- Only remember a scale when the complete blend can be read back.
-    if result and not same(target,result) and not w.brushLimit and sum(target[1])>=254 then
-        write(self,c,target,result,false,128)
-        result=read(self,c)
-        if same(target,result,2) then w.brushLimit=128 end
+    if not binary(target) then return end
+    for i,row in ipairs(target) do
+        if current[i][1]~=row[1] or #current[i]~=2 then
+            local x,y,z=position(self,c,i)
+            setTerrainLayerAtWorldPos(self.world.root,row[1],x,y,z,255)
+        end
     end
-    if result and sum(target[1])>=254 and not same(target,result,w.brushLimit and 2) then
-        -- An alternate order can retain a small component lost to rounding.
-        write(self,c,target,result,false,w.brushLimit or 128,true)
-        result=read(self,c)
-        if same(target,result,2) then w.brushLimit=128 end
-    end
-    if result and not same(target,result,w.brushLimit and 2) then
-        write(self,c,target,result,true)
-        result=read(self,c)
-    end
-    return result
+    return read(self,c)
 end
 
 local function pending(self,c,reason)
@@ -481,41 +389,86 @@ function T:inspectTexture(c)
     return not c.lastPaint or matchesHistory(self.world,c,current,encoded),encoded
 end
 
--- A plant-only square may cross a paved edge. Check all brush samples
--- before any texture write on either PC.
-local function paintable(self,c)
-    local g,softness=self:ground(c.i,c.j,true)
-    return g==-1 and softness~=T.plantsOnly
+function T:tile(i,j)
+    if self.world.span==2 then return i-(i+1)%2,j-(j+1)%2 end
+    return i,j
 end
 
--- true = verified, false = external edit, nil = retry without losing history.
-function T:paintCell(c,strength)
-    if not self.host then return false end
-    if c.softness==T.plantsOnly then
-        if strength>0 then return false end
-        return self:inspectTexture(c)
+-- All claimants release a shared paint position before its original returns.
+function T:sharedPaint(c,active)
+    if self.world.span==1 then return end
+    local i,j=self:tile(c.i,c.j)
+    for x=i,i+1 do
+        for z=j,j+1 do
+            local other=self.cells[T.id(x,z)]
+            if other and other~=c and other.kind=="wild" and other.original and not other.edited
+                and (not active or other.paint>0 or (other.cover or 0)>self.months+1e-6) then
+                if other.lastPaint==c.lastPaint then return other end
+            end
+        end
     end
-    if not paintable(self,c) then return false end
-    -- Earlier builds did not capture the ground. Never infer original grass.
-    if c.legacyPaint then return strength<=c.paint end
+end
+
+function T:capture(c,baseline)
+    c.original,c.lastPaint=baseline,baseline
+    local shared=self:sharedPaint(c,true)
+    if shared and c.softness~=T.plantsOnly then
+        c.original,c.soil,c.softness=shared.original,shared.soil,shared.softness
+    end
+end
+
+local function paintable(self,c)
+    local i,j=self:tile(c.i,c.j)
+    for x=i,i+self.world.span-1 do
+        for z=j,j+self.world.span-1 do
+            local g,softness=self:ground(x,z,true)
+            if g~=-1 or softness==T.plantsOnly then return false end
+            local plant,_,unknown=self:plant(x,z)
+            if unknown or (plant and not plant.grass) then return false end
+        end
+    end
+    return true
+end
+
+local function syncTile(self,c,before)
+    if self.world.span==1 then return end
+    local i,j=self:tile(c.i,c.j)
+    for x=i,i+1 do
+        for z=j,j+1 do
+            local o=self.cells[T.id(x,z)]
+            if o and o~=c and o.kind=="wild" and o.lastPaint==before then
+                o.lastPaint,o.original,o.soil=c.lastPaint,c.original,c.soil
+            end
+        end
+    end
+end
+
+-- Stage IDs are retained for save compatibility. They never set brush strength.
+function T:paintCell(c,stage)
+    if not self.host then return false end
+    if c.legacyPaint then return stage<=c.paint end
     if c.retryPaint and self.tick<c.retryPaint then return nil end
     local w=self.world
-    if strength>0 and not w.dirt and c.paint==0 then return nil end
-    if strength>0 and not w.dirt then return pending(self,c) end
+    if stage>0 and (not c.soil or not c.original) then return nil end
+    local held=(c.cover or 0)>self.months+1e-6
+    local shared=self:sharedPaint(c,true)
+    if stage==0 and (held or shared or (c.lastPaint==c.original and not c.unconfirmed)) then
+        return self:inspectTexture(c)
+    end
+    if c.softness==T.plantsOnly or not paintable(self,c) then
+        if stage>0 and c.paint==0 then return nil end
+        return false
+    end
+    if not setTerrainLayerAtWorldPos then return pending(self,c) end
     local current,reason=read(self,c)
     if not current then return pending(self,c,reason) end
     local before=pack(current)
-    if not c.original then
-        c.original,c.lastPaint=before,before
-    elseif not matchesHistory(w,c,current,before) then
-        return false
-    end
-    -- A first-pass snapshot protects vegetation even without a paint writer.
-    if strength==0 and c.original==c.lastPaint and not c.unconfirmed then return true end
-    if not setTerrainLayerAtWorldPos then return pending(self,c) end
+    if not matchesHistory(w,c,current,before) then return false end
     local original=unpackSamples(w,c.original)
-    if not original then return pending(self,c,"Invalid saved texture") end
-    local target=blend(w,original,strength)
+    if not original or not binary(original) then return pending(self,c,"Unsupported saved surface") end
+    if shared and shared.soil then c.soil=shared.soil end
+    local target=stage>0 and unpackSamples(w,c.soil..":255") or original
+    if not target then return pending(self,c,"Invalid soil layer") end
     local result=apply(self,c,target,current)
     if not result then
         c.unconfirmed=pack(target)
@@ -525,20 +478,21 @@ function T:paintCell(c,strength)
     local changed=before~=c.lastPaint or c.unconfirmed
     c.unconfirmed=nil
     if changed then
+        syncTile(self,c,before)
         self:emit({kind=3,i=c.i,j=c.j,texture=c.lastPaint})
     end
-    if not same(result,target,w.brushLimit and 2) then
+    if not same(result,target) then
         return pending(self,c,"Requested "..pack(target)..", read "..c.lastPaint)
     end
-    if strength>0 and changed and not w.paintConfirmed then
-        print(string.format("[DTD] Verified dirt stage %d. Before %s, after %s",strength,before,c.lastPaint))
+    if stage>0 and changed and not w.paintConfirmed then
+        print(string.format("[DTD] Verified dirt layer %d. Before %s, after %s",c.soil,before,c.lastPaint))
         w.paintConfirmed=true
     end
     c.retryPaint=nil
     return true
 end
 
--- Only send a late joiner a blend still present on the host's map.
+-- Send a late joiner only the material still present on the host's map.
 function T:currentTexture(c)
     if not c.lastPaint or c.lastPaint==c.original or self:ground(c.i,c.j)~=-1 then return end
     if same(read(self,c),unpackSamples(self.world,c.lastPaint)) then return c.lastPaint end

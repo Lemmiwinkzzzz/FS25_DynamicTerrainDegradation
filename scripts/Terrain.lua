@@ -228,17 +228,18 @@ function T:transition(c,p,reverse)
     return true
 end
 
-local function damagePart(self,r,c,part)
+local function damagePart(self,r,c,part,only)
     local sum,area,total=sample(r,c,part)
     if not total or total<=0 or not sum or sum<=0 then return end
     local state=math.floor(sum/total+.5)
     local p={name=r.key,first=r.first,bits=r.bits,part=part,count=total,before=state,after=0}
     if area~=total or not matches(r,c,p,state) then
         if part==0 then
-            for k=1,4 do damagePart(self,r,c,k) end
+            for k=1,4 do damagePart(self,r,c,k,only) end
         end
         return
     end
+    if only and state~=only then return end
     if c.kind=="crop" then
         if not growing(r,state) then return end
         p.after=r.fruit.wheelDestructionState
@@ -260,12 +261,48 @@ function T:stillDamaged(c)
     return false
 end
 
+-- Only a wheel crossing can initiate adjacent damage. A matching plant
+-- across a shared edge may belong to the same bush. Never flood-fill.
+T.neighbors={{1,0},{-1,0},{0,1},{0,-1}}
+local function adjacent(self,c,r,state)
+    for _,d in ipairs(T.neighbors) do
+        local i,j=c.i+d[1],c.j+d[2]
+        local _,area=sample(r,{i=i,j=j},0,state)
+        if area and area>0 then
+            local o=self:indirect(i,j)
+            if o and not present(self.world.crops,o) then
+                local fresh=not o.slot
+                if fresh then self:insert(o) end
+                local before=#o.patches
+                damagePart(self,r,o,0,state)
+                if #o.patches>before then
+                    self:clockStamp(o)
+                elseif fresh then
+                    self:retire(o)
+                end
+            end
+        end
+    end
+end
+
 function T:damage(c)
     local w=self.world
     if c.kind=="wild" then
         if present(w.crops,c) then return end
         for _,r in ipairs(w.grass) do damagePart(self,r,c,0) end
+        local start=c.checkedNeighbors and #c.patches+1 or 1
         for _,r in ipairs(w.deco) do damagePart(self,r,c,0) end
+        -- Include saved direct patches on the first new pass after upgrade.
+        c.checkedNeighbors=true
+        local seen={}
+        for index=start,#c.patches do
+            local p=c.patches[index]
+            local r=w.byName[p.name]
+            if r and r.deco and seen[r]~=p.before and matches(r,c,p,p.after) then
+                seen[r]=p.before
+                adjacent(self,c,r,p.before)
+            end
+        end
     else
         local r=w.byName[c.fruit]
         if r then damagePart(self,r,c,0) end

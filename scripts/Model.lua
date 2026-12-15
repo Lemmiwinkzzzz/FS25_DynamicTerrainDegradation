@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.13"}
+DTD = {version = "0.2.0.14"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -8,7 +8,7 @@ local stages = {
     {passes=15, paint=72,  depth=.020},
     {passes=20, paint=112, depth=.012}
 }
-T.firstPaint=stages[2].paint
+T.light,T.medium,T.heavy=stages[2].paint,stages[3].paint,stages[4].paint
 local WEAR_PASSES=stages[1].passes
 -- Softness in thousandths keeps thresholds identical on host, guest and disk.
 -- A negative value permits vegetation changes only. Fields use neutral treads.
@@ -57,6 +57,7 @@ end
 function T:reset()
     self.cells,self.order,self.marks = {},{},{}
     self.palette,self.remoteColors,self.remoteSoftness=nil,{},{}
+    self.soilMemory=setmetatable({},{__mode="k"})
     self.previews=setmetatable({},{__mode="k"})
     self.routes=setmetatable({},{__mode="k"})
     self.cool=setmetatable({},{__mode="k"})
@@ -131,7 +132,7 @@ function T:clockStamp(c)
     c.days,c.months = self.days,self.months
 end
 
-local function paintStrength(passes,softness)
+function T.stage(passes,softness)
     local thresholds=T.profile(softness).passes
     for i=#stages,2,-1 do
         if passes>=thresholds[i] then return stages[i].paint end
@@ -139,15 +140,17 @@ local function paintStrength(passes,softness)
     return 0
 end
 
-function T:pass(i,j,vehicle,allowCrop)
+function T:pass(i,j,vehicle,allowCrop,opposite)
     if self.readOnly then return end
     local k = T.id(i,j)
     local hits = self.cool[vehicle]
     if not hits then hits={}; self.cool[vehicle]=hits end
     local c = self.cells[k]
+    local last=self.soilMemory[vehicle]
+    if last and not self:remembered(vehicle,i,j) then self.soilMemory[vehicle]=nil end
     if c and (hits[k] or 0)>self.tick then return end
     -- A tire can reach this spot before the next maintenance sweep.
-    if c and c.kind=="wild" and self.months-c.months+1e-6>=1 then
+    if c and c.kind=="wild" and (self.months-c.months+1e-6>=1 or (c.cover and c.cover<=self.months+1e-6)) then
         self:recover(c)
         c=self.cells[k]
     end
@@ -175,8 +178,13 @@ function T:pass(i,j,vehicle,allowCrop)
         c={i=i,j=j,ground=ground,kind=kind,fruit=fruit,softness=softness,n=0,paint=0,patches={}}
         self:insert(c)
     end
-    if baseline and not c.original then
-        c.original,c.lastPaint=baseline,baseline
+    if baseline and not c.original then self:capture(c,baseline) end
+    if kind=="wild" and c.softness~=T.plantsOnly then
+        local localSoil=self:observe(vehicle,c,baseline)
+        if not c.soil then
+            c.soil=localSoil or (opposite and self:oppositeSoil(vehicle,opposite))
+                or self:remembered(vehicle,i,j) or self.world.dirt
+        end
     end
     local stop = self.tick+6000
     local stamp = math.ceil(stop/1000)
@@ -197,12 +205,13 @@ function T:pass(i,j,vehicle,allowCrop)
     if kind=="crop" or c.softness==T.plantsOnly then return end
     self:mark(c,c.n)
     if kind=="wild" then
-        local level = paintStrength(c.n,c.softness)
+        local level = T.stage(c.n,c.softness)
         if level>c.paint and not c.legacyPaint then
             local applied=self:paintCell(c,level)
             if applied then c.paint=level
-            elseif applied==false then self:forgetEdit(c) end
+            elseif applied==false then self:forgetEdit(c); return end
         end
+        return c
     end
 end
 
@@ -212,6 +221,29 @@ local function dirtStage(paint)
         if paint>=stages[i].paint then return i end
     end
     return 1
+end
+
+-- Directly worn plants can keep their matching immediate neighbors
+-- clear until the last recovery stage. An indirect change never propagates.
+function T:plantDeadline(c)
+    if c.n>=WEAR_PASSES or #c.patches==0 then return end
+    local latest
+    for _,offset in ipairs(self.neighbors) do
+        local source=self.cells[T.id(c.i+offset[1],c.j+offset[2])]
+        if source and source.kind=="wild" and source.n>=WEAR_PASSES then
+            local due=source.months+dirtStage(source.paint)
+            if due>self.months+1e-6 and (not latest or due>latest) then
+                for _,p in ipairs(c.patches) do
+                    for _,q in ipairs(source.patches) do
+                        if q.name==p.name and q.before==p.before and self:currentPatch(source,q) then
+                            latest=due
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return latest
 end
 
 -- Erase only the recovered half-metre square. A zero strength by itself
@@ -237,7 +269,17 @@ end
 function T:recover(c)
     if c.retryPaint and self.tick<c.retryPaint then return end
     local elapsed=math.floor(self.months-c.months+1e-6)
-    if elapsed<1 then return end
+    -- Lateral paint has its own expiry. It adds no tire passes or plant loss.
+    if c.cover and c.cover<=self.months+1e-6 then
+        if c.paint==0 then
+            local ok=self:paintCell(c,0)
+            if ok==nil then return end
+            if not ok then self:forgetEdit(c); return end
+        end
+        c.cover=nil
+        if c.n==0 and #c.patches==0 then self:retire(c); return end
+    end
+    if elapsed<1 or (c.cover and c.n==0 and #c.patches==0) then return end
     if c.kind=="crop" and #c.patches>0 and elapsed<3 then return end
     if c.kind=="wild" and c.paint>0 then
         -- Apply only the final visible stage after a time skip. Preserve
@@ -262,10 +304,21 @@ function T:recover(c)
         end
     end
     -- A time skip can cross the bare stage. Also handle vegetation-only wear.
+    local deadline=c.kind=="wild" and self:plantDeadline(c)
+    if deadline then
+        clearRecoveredTracks(self,c)
+        c.n,c.months=0,deadline-1
+        return
+    end
     local applied=self:restore(c)
     if applied then
         clearRecoveredTracks(self,c)
-        self:retire(c)
+        if c.cover then
+            c.n,c.paint,c.patches=0,0,{}
+            self:clockStamp(c)
+        else
+            self:retire(c)
+        end
     elseif applied==false then
         self:forgetEdit(c)
     end

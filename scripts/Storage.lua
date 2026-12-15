@@ -40,7 +40,7 @@ local legacyLimits={
 }
 function T:readData(xml)
     local format=getXMLInt(xml,"trails#format")
-    if format==6 then
+    if format==6 or format==7 then
         -- A numeric layer ID is only safe with the original map layout.
         local names=self.world.layerNames
         if getXMLInt(xml,"trails#layers")~=#names then return false end
@@ -64,13 +64,13 @@ function T:readData(xml)
         local v=tuple(xml,key.."#data",9)
         local kind=getXMLString(xml,key.."#kind")
         if not v or not validInt(v[1],-119999,119999) or not validInt(v[2],-119999,119999)
-            or not validInt(v[3],-1,65535) or not validInt(v[4],1,25) or not validInt(v[5],0,112)
+            or not validInt(v[3],-1,65535) or not validInt(v[4],(format==7 and kind=="wild") and 0 or 1,25) or not validInt(v[5],0,112)
             or not validInt(v[8],0,15) or not validInt(v[9],0,1024)
             or (kind~="crop" and kind~="wild" and kind~="grass")
             or (kind=="wild")~=(v[3]==-1) or self.cells[T.id(v[1],v[2])] then return false end
         local c={i=v[1],j=v[2],ground=v[3],n=v[4],paint=v[5],days=v[6],months=v[7],
             kind=kind,fruit=getXMLString(xml,key.."#plant") or "",patches={}}
-        if format==6 then
+        if format==6 or format==7 then
             if kind=="wild" then
                 -- Older paths retain their original schedule until recovery.
                 c.softness=getXMLInt(xml,key.."#softness") or T.neutral
@@ -88,6 +88,25 @@ function T:readData(xml)
                 if kind~="wild" or c.legacyPaint or not self:validTexture(c.original)
                     or not self:validTexture(c.lastPaint) then return false end
             elseif c.paint>0 and not c.legacyPaint then return false end
+            if kind=="wild" and format==7 then
+                local cover=getXMLString(xml,key.."#coverUntil")
+                c.cover=tonumber(cover)
+                if cover and not c.cover then return false end
+                c.soil=getXMLInt(xml,key.."#soil")
+                if c.soil and not self.world.soils[c.soil] then return false end
+                if c.cover and (not c.original or not (math.abs(c.cover)<1e12) or not c.soil
+                    or c.softness==T.plantsOnly) then return false end
+                if c.n==0 and (c.paint~=0 or v[8]>0) then return false end
+                c.checkedNeighbors=getXMLInt(xml,key.."#checkedNeighbors")==1
+            elseif kind=="wild" and c.original and c.softness~=T.plantsOnly then
+                -- Earlier builds could paint a full layer but leave the
+                -- stage at zero while waiting for a fractional readback.
+                local applied=self:soilIn(c.lastPaint)
+                if applied and c.original~=c.lastPaint and c.paint==0 then
+                    c.paint=T.stage(c.n,c.softness)
+                end
+                c.soil=applied or self:soilIn(c.original) or self.world.dirt
+            end
         elseif c.paint>0 then
             c.legacyPaint=true
         end
@@ -103,8 +122,25 @@ function T:readData(xml)
         self:insert(c)
         -- Early marks use the original count. At four passes a zero strength
         -- can also mean recovery has already cleared the visible tracks.
-        if c.softness~=T.plantsOnly and (v[8]>0 or (kind=="wild" and c.n<4)) then
+        if c.n>0 and c.softness~=T.plantsOnly and (v[8]>0 or (kind=="wild" and c.n<4)) then
             self.marks[T.id(c.i,c.j)]=T.treadPasses(c.n,c.softness)
+        end
+    end
+    if format==6 and self.world.span==2 then
+        -- A neighboring wheel may have sampled dirt after the first wheel
+        -- painted the same terrain vertex. Prefer the pre-paint snapshot.
+        for _,c in ipairs(self.order) do
+            if c.original and c.lastPaint~=c.original and c.paint>0 then
+                local i,j=self:tile(c.i,c.j)
+                for x=i,i+1 do
+                    for z=j,j+1 do
+                        local o=self.cells[T.id(x,z)]
+                        if o and o.original==c.lastPaint and o.lastPaint==o.original then
+                            o.original,o.soil=c.original,c.soil
+                        end
+                    end
+                end
+            end
         end
     end
     return true
@@ -129,7 +165,7 @@ function T:loadHistory()
     return ok
 end
 
--- Keep the original count and strength ranges for older format 6 readers.
+-- Retain the format 6 tuple layout. Format 7 also permits zero direct passes.
 -- Firm ground can take up to 15 additional passes beyond the old cap.
 local function savedStrength(passes)
     if not passes or passes<4 then return 0 end
@@ -142,7 +178,7 @@ function T:save()
     if not file then return false end
     local xml=createXMLFile("DTDWrite",file,"trails")
     if not xml or xml==0 then return false end
-    setXMLInt(xml,"trails#format",6)
+    setXMLInt(xml,"trails#format",7)
     setXMLInt(xml,"trails#layers",#self.world.layerNames)
     for index,name in ipairs(self.world.layerNames) do
         setXMLString(xml,"trails.layer("..(index-1)..")#name",name)
@@ -163,6 +199,9 @@ function T:save()
         end
         if c.fruit~="" then setXMLString(xml,key.."#plant",c.fruit) end
         if c.softness and c.softness~=T.neutral then setXMLInt(xml,key.."#softness",c.softness) end
+        if c.soil then setXMLInt(xml,key.."#soil",c.soil) end
+        if c.cover then setXMLString(xml,key.."#coverUntil",tostring(c.cover)) end
+        if c.checkedNeighbors then setXMLInt(xml,key.."#checkedNeighbors",1) end
         if c.n>25 then setXMLInt(xml,key.."#extraPasses",c.n-25) end
         setXMLString(xml,key.."#data",table.concat({c.i,c.j,c.ground,math.min(25,c.n),c.paint,c.days,c.months,
             savedStrength(self.marks[T.id(c.i,c.j)]),#c.patches}," "))

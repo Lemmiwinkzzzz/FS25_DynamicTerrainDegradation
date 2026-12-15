@@ -23,6 +23,26 @@ local function groundContact(physics)
     return physics.hasGroundContact==true
 end
 
+-- Pair by lateral position on the same axle. A wheel on a different
+-- implement or an axle wider than four metres cannot bridge an open gap.
+local function axle(vehicle,wheel,x,z,dx,dz)
+    local spec=vehicle.spec_wheels
+    if not spec or wheel.isLeft==nil then return end
+    local best,bestOffset
+    for _,other in ipairs(spec.wheels or {}) do
+        if other.repr and other.isLeft~=nil and other.isLeft~=wheel.isLeft and groundContact(other.physics) then
+            local ox,_,oz=getWorldTranslation(other.repr)
+            local u,v=ox-x,oz-z
+            local fore=math.abs(u*dz-v*dx)
+            local across=math.abs(u*dx+v*dz)
+            if fore<=.65 and across>=.5 and u*u+v*v<=16 and (not bestOffset or fore<bestOffset) then
+                best,bestOffset={x=u,z=v,width=other.physics.width or .5},fore
+            end
+        end
+    end
+    return best
+end
+
 -- The renderer can run before wheel sampling or before a guest receives
 -- the host count. Preview only the first impression. Never add local wear.
 local function preview(vehicle,wheel,i,j,k)
@@ -36,11 +56,20 @@ local function preview(vehicle,wheel,i,j,k)
     -- Cache per wheel between frames. Expire even in the same cell in case
     -- landscaping or field work changed the surface while the wheel stopped.
     local now=T.host and T.tick or T.net.elapsed
-    if entry.key~=k or now>=entry.expires then
+    if entry.key~=k or entry.root~=root or now>=entry.expires then
         local _,kind,_,_,softness=T:classify(i,j,nil,false)
         entry.key,entry.expires=k,now+250
-        entry.i,entry.j,entry.index=i,j,nil
+        entry.i,entry.j,entry.root,entry.color=i,j,root,nil
         entry.profile=kind=="wild" and softness~=T.plantsOnly and T.profile(softness) or nil
+        entry.opposite=nil
+        if entry.profile and wheel.repr and vehicle.spec_wheels then
+            local x,_,z=getWorldTranslation(wheel.repr)
+            local dx,_,dz=localDirectionToWorld(wheel.repr,1,0,0)
+            local pair=axle(vehicle,wheel,x,z,dx,dz)
+            if pair then
+                entry.opposite={i=math.floor((x+pair.x)*2),j=math.floor((z+pair.z)*2)}
+            end
+        end
     end
     return entry.profile,entry
 end
@@ -84,9 +113,23 @@ local function track(vehicle)
     end
 end
 
+local function axleCell(self,root,x,z,dx,dz,width)
+    local bands=math.max(1,math.ceil(math.min(width,4)/.5))
+    local hits=self.cool[root]
+    if not hits then return end
+    local best
+    for b=1,bands do
+        local d=width*((b-.5)/bands-.5)
+        local key=T.id(math.floor((x+dx*d)*2),math.floor((z+dz*d)*2))
+        local c=self.cells[key]
+        if c and (hits[key] or 0)>=self.tick+5500 and (not best or c.paint>best.paint) then best=c end
+    end
+    return best
+end
+
 -- Rasterize the path of each actual tire, including dual and trailer wheels.
 -- Break the segment after teleporting, lifting a wheel or changing drivers.
-function T:trace(node,root,x,z,dx,dz,width,allow,ai)
+function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair)
     if not T.finite(x) or not T.finite(z) then return end
     local old=self.routes[node]
     local distance=old and math.sqrt((x-old.x)^2+(z-old.z)^2) or 0
@@ -100,9 +143,18 @@ function T:trace(node,root,x,z,dx,dz,width,allow,ai)
     for a=1,steps do
         local px=x+(join and (old.x-x)*(1-a/steps) or 0)
         local pz=z+(join and (old.z-z)*(1-a/steps) or 0)
+        local other=pair and {i=math.floor((px+pair.x)*2),j=math.floor((pz+pair.z)*2)}
+        local changed=false
         for b=1,bands do
             local offset=width*((b-.5)/bands-.5)
-            self:pass(math.floor((px+dx*offset)*2),math.floor((pz+dz*offset)*2),root,allow)
+            local c=self:pass(math.floor((px+dx*offset)*2),math.floor((pz+dz*offset)*2),root,allow,other)
+            if c and c.paint>=T.medium then changed=true end
+        end
+        if changed and pair then
+            local qx,qz=px+pair.x,pz+pair.z
+            local left=axleCell(self,root,px,pz,dx,dz,width)
+            local right=axleCell(self,root,qx,qz,dx,dz,pair.width)
+            self:road(root,left,right,px,pz,qx,qz,width,pair.width)
         end
     end
 end
@@ -133,7 +185,8 @@ function T:wheel(wd,allow)
     for _,n in ipairs(wd.destructionNodes or {}) do
         if n.node then
             local x,_,z=getWorldTranslation(n.node)
-            self:trace(n,root,x,z,dx/d,dz/d,n.width or wheel.physics.width or .5,allowCrop,ai)
+            local pair=axle(v,wheel,x,z,dx/d,dz/d)
+            self:trace(n,root,x,z,dx/d,dz/d,n.width or wheel.physics.width or .5,allowCrop,ai,pair)
         end
     end
 end

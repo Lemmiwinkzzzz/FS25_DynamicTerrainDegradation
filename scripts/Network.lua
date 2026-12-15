@@ -15,7 +15,7 @@ function DTDJoinEvent:run(connection)
     local peer={index=1,keys={},part=0}
     T.net.peers[connection]=peer
     for k,c in pairs(T.cells) do
-        if T.marks[k] or #c.patches>0 then peer.keys[#peer.keys+1]=k end
+        if T.marks[k] or #c.patches>0 or c.lastPaint~=c.original then peer.keys[#peer.keys+1]=k end
     end
     connection:sendEvent(DTDFrameEvent.emptyNew())
 end
@@ -36,8 +36,8 @@ local function frame(items)
     return event
 end
 
--- Only mixed cells need four colors. Native and field marks need no RGB.
-local FIELD,NATIVE,UNIFORM,MIXED=0,1,2,3
+-- Each location has at most one selected soil color.
+local FIELD,NATIVE,UNIFORM=0,1,2
 function DTDFrameEvent:writeStream(s,connection)
     streamWriteUIntN(s,#self.items,6)
     for _,v in ipairs(self.items) do
@@ -63,12 +63,10 @@ function DTDFrameEvent:writeStream(s,connection)
                 streamWriteUIntN(s,v.softness or T.neutral,10)
                 local colors=T:treadColors(T.id(v.i,v.j))
                 local mode=colors==nil and FIELD or colors==T.nativeTint and NATIVE
-                    or type(colors)=="table" and MIXED or UNIFORM
+                    or UNIFORM
                 streamWriteUIntN(s,mode,2)
                 if mode==UNIFORM then
                     streamWriteInt32(s,colors)
-                elseif mode==MIXED then
-                    for i=1,4 do streamWriteInt32(s,colors[i]) end
                 end
             end
         end
@@ -104,9 +102,6 @@ function DTDFrameEvent:readStream(s,connection)
                     v.colors=T.nativeTint
                 elseif mode==UNIFORM then
                     v.colors=streamReadInt32(s)
-                elseif mode==MIXED then
-                    v.colors={}
-                    for i=1,4 do v.colors[i]=streamReadInt32(s) end
                 end
             end
         end

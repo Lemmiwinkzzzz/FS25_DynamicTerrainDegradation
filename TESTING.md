@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.13
+# Player-hosted tests for 0.2.0.14
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -20,12 +20,20 @@ Unless a test specifies another surface, use fresh grass with 0.60 softness for 
 3. Drive over standing wheat three times with ordinary tires. Let an AI worker drive over the same strip. Take control as soon as the wheels clear it. The crop must remain intact until the fourth manual pass. Repeat with a guest driver, a trailer and planted grass.
 4. Route AI and player vehicles across the same wild grass. Check for vegetation loss at four passes and dirt at 10, 15 and 20 passes. Check that FS25 tire impressions still appear on suitable field soil with tire tracks enabled.
 
-## Dirt visibility and local soil
+## Road formation and soil memory
 
-1. Start on untouched wild grass. Use the same tire line on each pass. Check for vegetation loss on pass four, then visible dirt on passes 10, 15 and 20. Check the host log for the selected layer and the first verified change.
-2. Cross from plain grass to a patch with exposed natural soil. Compare the two ends at equal pass counts. Wear should favor the soil under each tire. Where no soil qualifies, check that wear uses the map's dirt. Check for abrupt changes and square patches with the plants hidden on a copy of the save.
-3. Repeat on a custom map with a combined dirt layer. Check the guest view before and after reconnecting. A road or gravel verge beside the path must not supply the wear texture.
-4. If no dirt appears after 10 passes, record the map name, route and all `[DTD]` log lines from the host. Check whether the mod selected a base and whether the game returned the requested weights.
+1. Use a tractor with two grounded wheels on each axle and less than 4 m between the left and right wheels. Repeat a straight route over bare ground. Compare the two PCs at 9, 10, 15 and 20 passes. Expect no dirt, two dirt lines, a filled center and one additional paint position on each side. Repeat on a bend and in reverse.
+2. Repeat on grass. Check that the center and shoulders retain their plants unless tires cross them. Check that a wide implement does not create a full-width road. Check the edges of pavement and fields.
+3. Cross a patch of distinct natural soil. Continue onto fresh grass. Compare the soil selected inside and outside the 50 m radius. Keep other natural soils out of the route. Drive a second tractor across the worn path. Check that the original selection persists. Verify that crossing a mod-painted path does not extend the memory.
+4. Test an attached trailer, a guest driver and an AI worker. Save and reload. Existing paths should keep their selection. The vehicle should have no stored soil sample for a new path after a restart.
+5. Check the host log for `[DTD] Verified dirt layer`. Report any `Cannot verify terrain texture` warnings. A road that already has the selected soil can have no visible color change.
+
+## Decorative vegetation and upgrades
+
+1. Back up the farm before the first save in format 7. Load a copy of a v0.2.0.13 save with a partially removed bush. Cross a worn square next to the remaining plant. Check both PCs. Repeat with a new bush for four passes.
+2. Check a matching plant one square away, a diagonal plant, a second row, a different plant state and adjacent grass. Only the directly hit plant and matching edge neighbors should clear. Check recovery after a full idle month on a vegetation-only path.
+3. Check plants before and after a guest reconnects. Check vehicle bending and visible foliage in FS25. Automated tests only check saved vegetation data.
+4. Revisit old dirt paths with no traffic. Check their original textures after recovery. New road widths require actual axle traffic after the upgrade.
 
 ## Cleared ground and landscaping
 
@@ -39,13 +47,13 @@ Unless a test specifies another surface, use fresh grass with 0.60 softness for 
 
 1. Use a fresh strip of wild grass. Include an edge where two ground textures meet. Record the original surface from a fixed camera position. If vegetation hides it, remove the plants on a separate copy of the save for the reference image.
 2. Make 20 passes and stop. Compare the ground on the host and guest PCs after each full in-game month. Save and reload after month one. Have a guest reconnect during month two.
-3. Check for moderate dirt after one month and light dirt after two. At month three the original texture should be visible without vegetation. At month four verify vegetation recovery.
+3. Check for recovered shoulders after one month and a recovered center after two. At month three the original texture should be visible without vegetation. At month four verify vegetation recovery.
 4. On a copy of the recovered save, remove only the plants. Compare the ground with the reference image. Check for a residual dirt stripe, lost natural dirt and damage to texture boundaries.
 5. Repeat with a newly painted path. Replace part of it with gravel and cultivate another part. Check that recovery leaves those edits intact. Confirm that the log contains no texture verification warnings.
 
 ## First-pass tire marks
 
-1. Use separate copies of the same save for v0.2.0.12 and v0.2.0.13. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
+1. Use separate copies of the same save for v0.2.0.13 and v0.2.0.14. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
 2. Drive once across fresh grass and onto bare soft soil. Compare the first impressions on both PCs. Repeat with a guest driving, then with an AI worker. Look for a subtle soil tint from the first pass. Report any strong orange cast or sudden color changes. Check each log for `[DTD] Tread colors loaded` or `[DTD] No map dirt RGB`.
 3. Compare separate strips after 1, 2, 3, 4, 10, 15 and 20 passes. Use low side lighting to inspect the tread relief. New impressions should become shallower. Overlapping marks can affect visibility. At 0.60 the mod preserves FS25 opacity.
 4. Check whether new impressions follow the soil as dirt appears. Record separately whether old marks change color. Repeat on a custom map and after a guest reconnects. Check that roads and crop fields retain their usual tire marks.
@@ -66,11 +74,11 @@ Unless a test specifies another surface, use fresh grass with 0.60 softness for 
 | Controls | Check game settings and key bindings on both PCs. | The mod adds no settings or controls. |
 | Ground | Cross hard surfaces, bare tilled soil, a wooded verge and a field edge. | Eligible natural ground can develop paths. Pavement and fields retain their textures. |
 | Field protection | Cross mature wheat and planted grass with care tires. Repeat with ordinary tires and crop destruction disabled. | Neither test adds crop damage. |
-| Recovery | Stop at 4, 10, 15 and 20 passes on separate strips of wild grass. Advance time. | Each strip loses one stage per month. On the busiest strip, verify moderate dirt, light dirt, bare ground and then vegetation on both PCs. |
-| Partial recovery | Save an established path after 1.5 idle months. Reload and wait half a month. Drive over the same path five times. | The path fades to light dirt at two months. Five passes restore moderate dirt and restart the timer. |
+| Recovery | Stop at 4, 10, 15 and 20 passes on separate strips of wild grass. Advance time. | Each strip loses one stage per month. On the busiest strip, verify shoulder, center, tire line and plant recovery on both PCs. |
+| Partial recovery | Save an established path after 1.5 idle months. Reload and wait half a month. Drive over the same path five times. | The center recovers at two months. Five passes fill the center and restart the timer. |
 | Field recovery | Damage planted grass and wheat manually. Send AI over both. Replant part of the wheat with another crop. | Unchanged grass and wheat recover after one and three months respectively. AI passes do not delay recovery. The new crop remains intact. |
 | Guest and late join | Have a guest drive far from the host. Change farms and tractors. Reconnect after more driving. | Compare vegetation, dirt and tire marks on both PCs. |
 | Save and load | Save after three passes on wild grass. Restart and make one more pass. | The fourth pass clears the grass. |
-| Upgrade | Load backup saves from earlier versions with different settings. Save and reload. | Wear history persists. Old paths keep the baseline rate. New paths use the original surface softness. |
+| Upgrade | Load backup saves from earlier versions with different settings. Save and reload. | Wear history persists. Paths without saved softness keep the baseline rate. New paths use the original surface softness. |
 
 Repeat on the intended map. For each failure, record the map, FS25 version, driver, vehicle, tires and first failed step. Keep both logs and a save from before the failure.
