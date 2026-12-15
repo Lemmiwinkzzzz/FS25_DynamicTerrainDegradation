@@ -7,13 +7,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.6 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.7 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-Back up the save before upgrading. The host loads the existing pass counts, vegetation changes and dirt stages. The same wear rules apply across the map. The next save discards old settings and area exclusions. Version 0.2.0.6 uses the texture records introduced in 0.2.0.3. Restore the backup if you return to an older save format.
+Back up the save before upgrading. The host loads the existing pass counts, vegetation changes and dirt stages. The same wear rules apply across the map. The next save discards old settings and area exclusions. Version 0.2.0.7 uses the texture records introduced in 0.2.0.3. Restore the backup if you return to an older save format.
 
 Versions before 0.2.0.3 did not record the original texture. For paths from those versions, the mod lets vegetation recover and leaves the old texture in place. Use a backup from before the damage if you need the exact original surface.
 
@@ -32,6 +32,20 @@ One vehicle and its attachments count as one pass over a spot in six seconds. Ot
 | 20 or more | Established dirt path | 4 in-game months |
 
 On the first pass, the host records the terrain layers at four points in each half-metre square. Each stage uses that original mix, including any existing dirt. If the mod cannot read the ground texture, it skips dirt painting.
+
+### Tire marks
+
+FS25 supplies the color for each new tire mark. The mod reduces the red, green and blue values by the same percentage. Opacity and apparent depth increase only if the game supplies lower values. Depth controls the visual effect and does not change wheel physics.
+
+| Passes | Minimum opacity | RGB reduction | Minimum depth |
+| --- | --- | --- | --- |
+| 1–3 | Game value | 0% | Game value |
+| 4 | 50% | 3% | 0.020 |
+| 10 | 60% | 6% | 0.032 |
+| 15 | 70% | 9% | 0.044 |
+| 20 or more | 80% | 12% | 0.056 |
+
+The values change in equal steps between each pair of rows from pass four onward. The host sends the current pass count for active marks to guests, up to 20 passes. The existing save format retains the exact count and records when marks have cleared.
 
 ### Landscaping
 
@@ -58,7 +72,7 @@ Each full in-game month without traffic reverses one stage of wear. When the ori
 | 3 | Original ground texture returns and tire marks clear | 4 |
 | 4 | Original vegetation returns where conditions permit | 0 |
 
-Light dirt reaches the original texture after one idle month. Moderate dirt takes two. If only vegetation was lost, the mod clears the marks when the plants return. FS25 removes marks by area. Other tire marks inside the same half-metre square can also disappear. The game controls the color and lifetime of marks before removal.
+Light dirt reaches the original texture after one idle month. Moderate dirt takes two. If only vegetation was lost, the mod clears the marks when the plants return. FS25 removes marks by area. Other tire marks inside the same half-metre square can also disappear. Existing impressions keep their original color until FS25 or the mod removes them.
 
 The host checks the texture after painting and again before vegetation returns. Small differences can result from rounding. If the game cannot confirm the change, the mod retains the record for another attempt. If the ground differs from the last recorded blend, the mod leaves the new surface alone.
 
@@ -94,4 +108,4 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.6`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.7`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.

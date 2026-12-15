@@ -1,4 +1,4 @@
-# Player-hosted tests for 0.2.0.6
+# Player-hosted tests for 0.2.0.7
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
@@ -31,6 +31,13 @@ Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disa
 3. Check for moderate dirt after one month and light dirt after two. At month three the original texture should be visible without vegetation. At month four verify vegetation recovery.
 4. On a copy of the recovered save, remove only the plants. Compare the ground with the reference image. Check for a residual dirt stripe, lost natural dirt and damage to texture boundaries.
 5. Repeat with a newly painted path. Replace part of it with gravel and cultivate another part. Check that recovery leaves those edits intact. Confirm that the log contains no texture verification warnings.
+
+## Tire mark appearance
+
+1. Enable tire tracks on both PCs. Use one tractor, the same tires, a fixed camera and steady lighting. Compare fresh marks after 3, 4, 10, 15 and 20 passes on soft ground. Repeat on light and dark soil.
+2. Check that the first three passes keep the game appearance. From pass four, look for progressive changes in new impressions. Check that the tire pattern stays visible at maximum wear. Existing marks should keep their color.
+3. Drive from a field onto the path. Check that the wheel retains the color of carried soil and that stronger native opacity and depth remain visible. Compare the host and guest views of the same wheel. Repeat with an AI driver.
+4. Load a backup made with v0.2.0.6. Check a partly worn path after the guest joins. Verify that traffic continues from the saved stage. Repeat after the host restarts the session.
 
 ## Tire mark removal
 

@@ -249,7 +249,7 @@ end
 repeatPass(1)
 check(a[2][1]==5,"no damage before threshold")
 repeatPass(1)
-check(a[2][1]==0 and b[2][1]==0 and G.marks[0]==1,"fourth pass mirrored to client")
+check(a[2][1]==0 and b[2][1]==0 and G.marks[0]==4,"fourth pass mirrored to client")
 local view=guest.vehicle(true,.2,.2)
 guest.drive(view,16,true)
 local _,_,_,depth=view.vehicle:updateTireTrackNode({wheel=view.wheel,linkNode=view.wheel.repr},true)
@@ -269,7 +269,7 @@ local peer={getIsServer=client.getIsServer,sendEvent=function(self,e)
     local s={};e:writeStream(s,self);late.env.DTDFrameEvent.emptyNew():readStream(s,server)
 end}
 host.env.DTDJoinEvent.emptyNew():run(peer); T:network(100)
-check(late.t.synced and late.t.marks[0]==15,"late join receives tread state")
+check(late.t.synced and late.t.marks[0]==20,"late join receives tread state")
 check(lateGrass[2][1]==0,"late join repairs missing grass edit")
 check(lateGrass.paint==112,"late join receives the current ground blend")
 local f=host.plant(4,0,3,6);f.ground=2
@@ -324,7 +324,7 @@ end
 local recovered=machine(true,storage)
 local R=recovered.t
 check(R.active and R.settings==nil and #R.order==#T.order
-    and R.cells[0].paint==112 and R.marks[0]==15,"persistence round trip")
+    and R.cells[0].paint==112 and R.marks[0]==20,"persistence round trip")
 local replanted=recovered.plant(4,0,4,4);replanted.ground=2
 local altered=recovered.land(-2,-3);altered.ground=9
 R.months=4
@@ -333,7 +333,7 @@ check(recovered.land(0,0)[2][1]==5 and recovered.land(0,0).paint==0,"restore ori
 check(recovered.land(12,9)[5][1]==7 and recovered.land(12,9)[5][3]==0,"restore decorative coverage precisely")
 check(replanted[4][1]==4 and (not replanted[3] or replanted[3][1]==0),"no restoration over a new crop")
 check(not altered[1] or altered[1][1]==0,"field work cancels recovery")
-for month,stage in ipairs({{72,15,10},{32,10,6},{0,4,nil}}) do
+for month,stage in ipairs({{72,15,15},{32,10,10},{0,4,nil}}) do
     T.months=month
     T:maintenance(); T:network(100)
     check(a.paint==stage[1] and b.paint==stage[1] and T.cells[0].n==stage[2],
@@ -369,7 +369,7 @@ for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,
     previous[file]["trails.zone(0)#points"]="-1 -1 22 -1 22 22 -1 22"
     local mod=machine(true,previous)
     local t=mod.t
-    check(t.active and t.settings==nil and t.cells[0].paint==112 and t.marks[0]==15,
+    check(t.active and t.settings==nil and t.cells[0].paint==112 and t.marks[0]==20,
         "format "..old[1].." keeps dirt and tire marks")
     local area=mod.plant(40,40,3,6);area.ground=1
     for i=1,3 do t:pass(40,40,{},true) end
@@ -463,7 +463,7 @@ local road=host.land(35,0)
 road.terrain,road.depth=host.env.FieldGroundType.GRASS,0
 repeatPass(5,35,0)
 check(not T.cells[T.id(35,0)] and road.paint==0,"hard ground overrides a hidden grass tag")
-check(G.marks[T.id(33,0)]==15 and T.settings==nil,"treads are automatic without an extra setting")
+check(G.marks[T.id(33,0)]==20 and T.settings==nil,"treads are automatic without an extra setting")
 -- Use the wheel callbacks so that AI classification and driver changes run
 -- through the same entry points as an FS25 vehicle.
 local function worker(m,i,j,towed)
@@ -492,7 +492,7 @@ do
     travel(host,wd,3,false)
     check(native[2][1]==5 and T.cells[id].n==3,"unattended AI counts while native crop destruction is blocked")
     travel(host,wd,1,false)
-    check(native[2][1]==0 and copy[2][1]==0 and G.marks[id]==1,"AI creates synchronized grass tracks")
+    check(native[2][1]==0 and copy[2][1]==0 and G.marks[id]==4,"AI creates synchronized grass tracks")
     local _,_,_,d=wd.vehicle:updateTireTrackNode({wheel=wd.wheel,linkNode=wd.wheel.repr},true)
     check(d>.01,"AI renders enhanced tire impressions")
     travel(host,wd,6,false)
@@ -650,7 +650,7 @@ do
     local t=reload.t
     local spot=reload.plant(0,0,2,0)
     spot.paint=area.paint
-    check(t.cells[0].n==10 and t.cells[0].paint==32 and t.marks[0]==6,"reload keeps reduced wear and tread strength")
+    check(t.cells[0].n==10 and t.cells[0].paint==32 and t.marks[0]==10,"reload keeps reduced wear and tread strength")
     t.months=2.99; t:maintenance()
     check(spot.paint==32,"no early change after reload")
     t.months=3; t:maintenance()
@@ -1130,6 +1130,82 @@ do
     t:network(100)
     check(not newcomer.t.marks[0] and original[2][1]==5 and newcomer.env.writes==0,
         "late join cannot replay retired marks or plants over landscaping")
+end
+
+-- Exercise the vehicle renderer on both sides of the real event stream.
+-- Use unequal RGB channels to catch color shifts and compounded darkening.
+do
+    local saved={}
+    local sim,visitor=machine(true,saved),machine(false,{})
+    local t=sim.t
+    stream(sim.env); stream(visitor.env)
+    t.net.peers[client]={}
+    sim.env.g_server.broadcastEvent=function(_,event)
+        local data={}
+        event:writeStream(data,client)
+        visitor.env.DTDFrameEvent.emptyNew():readStream(data,server)
+        assert(#data==0)
+    end
+    local function near(x,y) return math.abs(x-y)<1e-8 end
+    local function sample(wd,allowed)
+        return wd.vehicle:updateTireTrackNode({wheel=wd.wheel,linkNode=wd.wheel.repr},allowed)
+    end
+    local function native() return .8,.5,.2,.01,7,.25,.65 end
+    local function matches(wd,opacity,darken,depth)
+        local r,g,b,d,m,a,blend=sample(wd,true)
+        return near(r,.8*(1-darken)) and near(g,.5*(1-darken)) and near(b,.2*(1-darken))
+            and near(d,depth) and near(a,opacity) and m==7 and blend==.65
+    end
+    local function prepare(m)
+        local wd=m.vehicle(true,.25,.25)
+        wd.wheel.physics.getGroundAttributes=native
+        wd.vehicle.lastSpeedReal=0
+        m.drive(wd,16,true)
+        wd.vehicle.lastSpeedReal=.01
+        return wd
+    end
+    sim.plant(0,0,2,5); visitor.plant(0,0,2,5)
+    local tractor,viewer=prepare(sim),prepare(visitor)
+    for n=1,25 do
+        travel(sim,tractor,1,true)
+        local opacity,darken,depth=.25,0,.01
+        if n>=4 then
+            local step=n<=10 and (n-4)/6 or 1+(math.min(n,20)-10)/5
+            opacity,darken,depth=.50+step*.10,.03+step*.03,.020+step*.012
+        end
+        check(matches(tractor,opacity,darken,depth) and matches(viewer,opacity,darken,depth),
+            "host and guest rendering inputs on pass "..n)
+        if n==5 or n==13 or n==20 then
+            assert(t:save())
+            local data=saved[t:historyPath()]["trails.cell(0)#data"]
+            local fields={}
+            for v in data:gmatch("%S+") do fields[#fields+1]=tonumber(v) end
+            local oldStrength=({[5]=1,[13]=8,[20]=15})[n]
+            local reloaded=machine(true,saved)
+            check(fields[4]==n and fields[8]==oldStrength and matches(prepare(reloaded),opacity,darken,depth),
+                "legacy strength and exact reload at pass "..n)
+        end
+    end
+    local physics=tractor.wheel.physics
+    check(physics.getGroundAttributes==native and matches(tractor,.80,.12,.056),
+        "rendering leaves the wheel unchanged and never compounds tint")
+    local red,_,_,d,_,a=sample(tractor,false)
+    check(red==.8 and d==.01 and a==.25,"disabled tracks use original inputs")
+    physics.contact=0
+    check(matches(tractor,.25,0,.01),"airborne wheel has no enhanced tread")
+    physics.contact=1
+    physics.getGroundAttributes=function() return .8,.5,.2,.09,7,.95,.65 end
+    check(matches(tractor,.95,.12,.09),"stronger native opacity and depth take priority")
+    physics.getGroundAttributes=native
+    for month,expected in ipairs({{.70,.09,.044},{.60,.06,.032},{.25,0,.01},{.25,0,.01}}) do
+        t.months=month; t:maintenance(); t:network(100)
+        check(matches(tractor,table.unpack(expected)) and matches(viewer,table.unpack(expected)),
+            "rendering follows recovery on both peers in month "..month)
+        if month==3 then
+            assert(t:save())
+            check(matches(prepare(machine(true,saved)),.25,0,.01),"no tread effect on reload after track removal")
+        end
+    end
 end
 
 local traffic=machine(true,{})
