@@ -1,8 +1,17 @@
-# Player-hosted tests for 0.2.0.15
+# Player-hosted tests for 0.2.0.16
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
 Unless a test specifies another surface, use fresh grass with 0.60 softness for the listed pass counts. Older paths retain their previous wear rate.
+
+## Guest synchronization and frame times
+
+1. Use copies of the same large farm for v0.2.0.15 and v0.2.0.16. Keep the same map, other mods, game speed, camera and graphics settings. Use the same ZIP on both PCs for each run.
+2. Park all vehicles and stop AI workers. Record host frame times for one minute before the guest joins. Have the guest join near a worn path. Check frame times on both PCs during the join and for one minute after the last batch.
+3. For v0.2.0.16, keep the host log entries `[DTD] Guest sync started` and `[DTD] Guest sync complete`. Record the time and PC for each visible pause. Check that the initial transfer ends and does not restart while the same guest stays connected.
+4. Compare nearby vegetation and dirt on both PCs. After the transfer, check a distant road and drive across it. Compare the new tire marks. Repeat the join while the host drives and paints a different texture on part of an old road. Check that the replacement texture stays in place.
+5. Disconnect during the transfer and reconnect. Check that the new transfer completes. If a third PC is available, have both guests join at the same time. Check that both receive changes.
+6. Save, reload and advance four idle months. Verify plant and texture recovery, tire mark removal and preservation of the new landscaping.
 
 ## Ground cover and softness
 
@@ -62,7 +71,7 @@ Unless a test specifies another surface, use fresh grass with 0.60 softness for 
 
 ## First-pass tire marks
 
-1. Use separate copies of the same save for v0.2.0.14 and v0.2.0.15. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
+1. Use separate copies of the same save for v0.2.0.15 and v0.2.0.16. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
 2. Drive once across fresh grass and onto bare soft soil. Compare the first impressions on both PCs. Repeat with a guest driving, then with an AI worker. Look for a subtle soil tint from the first pass. Report any strong orange cast or sudden color changes. Check each log for `[DTD] Tread colors loaded` or `[DTD] No map dirt RGB`.
 3. Compare separate strips after 1, 2, 3, 4, 10, 15 and 20 passes. Use low side lighting to inspect the tread relief. New impressions should become shallower. Overlapping marks can affect visibility. At 0.60 the mod preserves FS25 opacity.
 4. Check whether new impressions follow the soil as dirt appears. Record separately whether old marks change color. Repeat on a custom map and after a guest reconnects. Check that roads and crop fields retain their usual tire marks.

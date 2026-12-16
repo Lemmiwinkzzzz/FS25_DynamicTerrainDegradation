@@ -9,15 +9,72 @@ InitEventClass(DTDJoinEvent,"DTDJoinEvent")
 function DTDJoinEvent.emptyNew() return Event.new(requestMT) end
 function DTDJoinEvent:writeStream(stream,connection) end
 function DTDJoinEvent:readStream(stream,connection) self:run(connection) end
+
+-- These limits apply to all joining guests together, per host update.
+local SCAN=512
+local NEAR=128*2 -- half-metre cells
+local JOIN_LIMIT=24
+local DENSITY_LIMIT=8
+local CELLS_PER_SECOND=1200
+
+-- Use the server's player object. A joining player may not have spawned.
+local function playerPosition(connection)
+    local m=g_currentMission
+    local id=m.userManager:getUserIdByConnection(connection)
+    local player=id and m.playerSystem:getPlayerByUserId(id)
+    if player then
+        local x,_,z=player:getPosition()
+        if T.finite(x) and T.finite(z) then return x*2,z*2 end
+    end
+end
+
 function DTDJoinEvent:run(connection)
     if not T.active or not T.host or connection:getIsServer() or T.net.peers[connection] then return end
-    -- A client can request its own snapshot once, never submit a terrain edit.
-    local peer={index=1,keys={},part=0}
+    local peer={index=1,keys={},near={},nearIndex=1,scan=1,last=#T.order,
+        started=T.net.clock or 0,turn=0,sent=0,batches=0,full=0,checked=0}
     T.net.peers[connection]=peer
-    for k,c in pairs(T.cells) do
-        if T.marks[k] or #c.patches>0 or c.lastPaint~=c.original then peer.keys[#peer.keys+1]=k end
-    end
+    T.net.scanning=true
     connection:sendEvent(DTDFrameEvent.emptyNew())
+    print(string.format("[DTD] Guest sync started. %d positions to check.",peer.last))
+end
+
+local function enqueue(self,peer,c)
+    local k=T.id(c.i,c.j)
+    if self.marks[k] or #c.patches>0 or c.lastPaint~=c.original then
+        local list=peer.keys
+        if peer.x and (c.i-peer.x)^2+(c.j-peer.z)^2<=NEAR^2 then list=peer.near end
+        list[#list+1]=c
+    end
+end
+
+-- retire() uses swap removal. Capture a tail that would cross the scan cursor.
+function T:joinMoved(slot,tail)
+    for _,peer in pairs(self.net.peers) do
+        if peer.scan and slot<peer.scan and tail.slot>=peer.scan and tail.slot<=peer.last then
+            enqueue(self,peer,tail)
+        end
+    end
+end
+
+local function scan(self,peer,connection)
+    if not peer.scan then return end
+    if peer.scan==1 and peer.last>0 and g_currentMission and g_currentMission.playerSystem
+            and g_currentMission.userManager then
+        local age=self.net.clock-peer.started
+        if age<(peer.retry or 0) then return end
+        local ok,x,z=pcall(playerPosition,connection)
+        if ok and x then
+            peer.x,peer.z=x,z
+        elseif ok and age<1500 then
+            peer.retry=age+200
+            return
+        end
+    end
+    peer.retry=nil
+    local last=math.min(#self.order,peer.last)
+    local stop=math.min(last,peer.scan+SCAN-1)
+    for i=peer.scan,stop do enqueue(self,peer,self.order[i]) end
+    peer.scan=stop<last and stop+1 or nil
 end
 
 DTDFrameEvent={}
@@ -140,6 +197,99 @@ function T:emit(change)
     end
 end
 
+local function take(peer)
+    local c=peer.near[peer.nearIndex]
+    if c then
+        peer.near[peer.nearIndex]=false
+        peer.nearIndex=peer.nearIndex+1
+    elseif not peer.scan or (not peer.x and not peer.retry) then
+        c=peer.keys[peer.index]
+        if c then
+            peer.keys[peer.index]=false
+            peer.index=peer.index+1
+        end
+    end
+    return c
+end
+
+-- Check a cell once per batch. A tread alone needs no foliage or paint work.
+-- A large group of patches can continue on the next update after revalidation.
+local function snapshot(self,connection,peer,budget)
+    scan(self,peer,connection)
+    local batch={}
+    local dense=0
+    for _=1,budget do
+        if #batch>=JOIN_LIMIT-1 or dense>=DENSITY_LIMIT then break end
+        local c=peer.cell or take(peer)
+        if not c then break end
+        local k=T.id(c.i,c.j)
+        local resume=peer.cell~=nil
+        peer.cell=nil
+        if self.cells[k]==c and (not resume or peer.patches==c.patches) then
+            local edited,observed,full=self:checkEdit(c)
+            peer.checked=peer.checked+1
+            if not edited then
+                if not resume then
+                    local count=self.marks[k]
+                    if count then
+                        batch[#batch+1]={kind=1,i=c.i,j=c.j,value=count,softness=c.softness}
+                    end
+                    if c.lastPaint~=c.original then
+                        local texture=self:currentTexture(c,observed)
+                        dense=dense+1
+                        if texture then batch[#batch+1]={kind=3,i=c.i,j=c.j,texture=texture} end
+                    end
+                    peer.part=1
+                end
+                while c.patches[peer.part] do
+                    if dense>=DENSITY_LIMIT or #batch>=JOIN_LIMIT then
+                        peer.cell,peer.patches=c,c.patches
+                        break
+                    end
+                    local p=c.patches[peer.part]
+                    if self:currentPatch(c,p) then
+                        batch[#batch+1]={kind=2,i=c.i,j=c.j,ground=c.ground,patch=p,reverse=false}
+                    end
+                    dense=dense+1
+                    peer.part=peer.part+1
+                end
+            end
+            -- Mixed or changed ground can require a full layer search.
+            if full then peer.full=peer.full+1; break end
+        end
+    end
+    if #batch>0 then
+        connection:sendEvent(frame(batch))
+        peer.sent,peer.batches=peer.sent+#batch,peer.batches+1
+    end
+    if not peer.scan and not peer.cell and not peer.near[peer.nearIndex] and not peer.keys[peer.index] then
+        print(string.format("[DTD] Guest sync complete. %d checks, %d full searches, %d updates in %d batches, %.2f s. Priority radius %d m.",
+            peer.checked,peer.full,peer.sent,peer.batches,(self.net.clock-peer.started)/1000,peer.x and NEAR/2 or 0))
+        peer.keys,peer.near,peer.patches=nil,nil,nil
+    end
+end
+
+local function syncGuests(self,dt)
+    local net=self.net
+    net.clock=(net.clock or 0)+dt
+    net.scanning=false
+    local selected,target
+    for connection,peer in pairs(net.peers) do
+        if connection.getIsConnected and not connection:getIsConnected() then
+            net.peers[connection]=nil
+        elseif peer.keys then
+            if peer.scan then net.scanning=true end
+            if not selected or peer.turn<selected.turn then selected,target=peer,connection end
+        end
+    end
+    if selected then
+        net.turn=(net.turn or 0)+1
+        selected.turn=net.turn
+        -- One guest at a time, with a hard ceiling even after a long frame.
+        snapshot(self,target,selected,math.min(JOIN_LIMIT,math.max(1,math.floor(dt*CELLS_PER_SECOND/1000+.5))))
+    end
+end
+
 function T:network(dt)
     local net=self.net
     net.elapsed=net.elapsed+dt
@@ -153,72 +303,39 @@ function T:network(dt)
         end
         return
     end
-    if net.elapsed<50 and #net.out-net.head+1<LIMIT then return end
+    if next(net.peers) then syncGuests(self,dt) end
+    if net.head>#net.out or (net.elapsed<50 and #net.out-net.head+1<LIMIT) then return end
     net.elapsed=0
-    for connection,peer in pairs(net.peers) do
-        if connection.getIsConnected and not connection:getIsConnected() then
-            net.peers[connection]=nil
-        elseif peer.keys then
-            local batch={}
-            for _=1,LIMIT do
-                local k=peer.keys[peer.index]
-                if not k then peer.keys=nil; break end
-                local c=self.cells[k]
-                -- Resolve the key immediately before sending. Recovery may
-                -- have removed the cell while this snapshot was in flight.
-                if not c or (peer.part==0 and self:checkEdit(c)) then
-                    peer.part,peer.index=0,peer.index+1
-                elseif peer.part==0 then
-                    if self.marks[k] then
-                        batch[#batch+1]={kind=1,i=c.i,j=c.j,value=self.marks[k],softness=c.softness}
-                    end
-                    peer.part=1
-                elseif c.patches[peer.part] then
-                    local p=c.patches[peer.part]
-                    if self:currentPatch(c,p) then
-                        batch[#batch+1]={kind=2,i=c.i,j=c.j,ground=c.ground,patch=p,reverse=false}
-                    end
-                    peer.part=peer.part+1
-                else
-                    local texture=self:currentTexture(c)
-                    if texture then batch[#batch+1]={kind=3,i=c.i,j=c.j,texture=texture} end
-                    peer.part,peer.index=0,peer.index+1
-                end
-            end
-            if #batch>0 then connection:sendEvent(frame(batch)) end
-        end
-    end
     local checked={}
-    for _=1,8 do
-        if net.head>#net.out then break end
-        local items={}
-        local last=math.min(net.head+LIMIT-1,#net.out)
-        for i=net.head,last do
-            local change=net.out[i]
-            if change.kind==0 then
-                -- Do not erase new traffic while draining an older recovery batch.
-                local k=T.id(change.i,change.j)
-                local c=self.cells[k]
-                if self.marks[k] or (c and c~=change.recovered) then
-                    change={kind=1,i=change.i,j=change.j,value=0}
-                end
+    -- Drain large live bursts across updates instead of validating eight
+    -- packets on the same frame. Preserve the order of changes and erases.
+    local items={}
+    local stop=net.head+LIMIT
+    while net.head<stop and net.head<=#net.out do
+        local change=net.out[net.head]
+        if change.kind==0 then
+            -- Do not erase new traffic while draining an older recovery batch.
+            local k=T.id(change.i,change.j)
+            local c=self.cells[k]
+            if self.marks[k] or (c and c~=change.recovered) then
+                change={kind=1,i=change.i,j=change.j,value=0}
             end
-            -- Discard queued changes from a path superseded by landscaping.
-            local source=change.source or change.recovered
-            if source and source.lastPaint and not checked[source] then
-                checked[source]=true
-                self:checkEdit(source)
-            end
-            if not source or not source.edited then
-                items[#items+1]=change
-            elseif change.kind==0 then
-                -- Drop the old enhancement without erasing new physical tracks.
-                items[#items+1]={kind=1,i=change.i,j=change.j,value=0}
-            end
-            net.out[i]=false
         end
-        net.head=last+1
-        if #items>0 then g_server:broadcastEvent(frame(items),false) end
+        -- Discard queued changes from a path superseded by landscaping.
+        local source=change.source or change.recovered
+        if source and source.lastPaint and not checked[source] then
+            checked[source]=true
+            self:checkEdit(source)
+        end
+        if not source or not source.edited then
+            items[#items+1]=change
+        elseif change.kind==0 then
+            -- Drop the old enhancement without erasing new physical tracks.
+            items[#items+1]={kind=1,i=change.i,j=change.j,value=0}
+        end
+        net.out[net.head]=false
+        net.head=net.head+1
     end
+    if #items>0 then g_server:broadcastEvent(frame(items),false) end
     if net.head>#net.out then net.out,net.head={},1 end
 end

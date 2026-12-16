@@ -1516,7 +1516,11 @@ do
         sim.peer=peer
         sim.env.g_server.broadcastEvent=send
         sim.env.DTDJoinEvent.emptyNew():run(peer)
-        sim.t:network(100)
+        for n=1,20 do
+            sim.t:network(100)
+            if not sim.t.net.peers[peer].keys then return end
+        end
+        error("small road snapshot did not finish")
     end
     local function pattern(sim,j,first,last,step)
         local result=""
@@ -1927,6 +1931,141 @@ do
     end
 end
 
+-- Join work is bounded independently of map history and guest count.
+do
+    local function observer(s)
+        local peer={getIsServer=client.getIsServer,seen={},calls=0,items=0,ack=0}
+        function peer:sendEvent(event)
+            if #event.items==0 then self.ack=self.ack+1; return end
+            self.calls=self.calls+1
+            self.items=self.items+#event.items
+            assert(#event.items<=24)
+            for _,v in ipairs(event.items) do
+                if v.kind==1 then
+                    self.first=self.first or v.i
+                    assert(not self.seen[v.i],"duplicate saved tread")
+                    self.seen[v.i]=v.value
+                end
+            end
+        end
+        s.env.DTDJoinEvent.emptyNew():run(peer)
+        return peer
+    end
+    local function countReads(s)
+        local read=s.env.getTerrainLayerAtWorldPos
+        local n=0
+        s.env.getTerrainLayerAtWorldPos=function(...)
+            n=n+1
+            return read(...)
+        end
+        return function() return n end
+    end
+    local function make(n)
+        local s=machine(true,{})
+        for i=1,n do s.t:pass(i,0,{},false) end
+        return s
+    end
+
+    local s=make(1200)
+    local t=s.t
+    local logs={}
+    s.env.print=function(line) logs[#logs+1]=line end
+    local mission=s.env.g_currentMission
+    mission.userManager={getUserIdByConnection=function(_,p) return p.id end}
+    mission.playerSystem={getPlayerByUserId=function(_,id)
+        if id then return {getPosition=function()return id*.5,0,0 end} end
+    end}
+    local reads=countReads(s)
+    local a,b=observer(s),observer(s)
+    a.id,b.id=1200,1
+    s.env.DTDJoinEvent.emptyNew():run(a)
+    check(reads()==0 and a.ack==1 and b.ack==1 and #t.net.peers[a].keys==0,
+        "join acknowledgment does not visit stored positions or restart a duplicate request")
+    t:network(16)
+    t:network(16)
+    check(t.net.peers[a].scan==513 and t.net.peers[b].scan==513 and not a.first and b.first==1,
+        "incremental scan delays distant data while looking for nearby positions")
+
+    -- A recovered slot is replaced by the last unscanned cell.
+    t:retire(t.cells[t.id(400,0)])
+    local replica=s.land(800,0)
+    replica.layers[4]={[3]=255}
+    local maxReads=0
+    for n=1,300 do
+        local old=reads()
+        local sent=a.calls+b.calls
+        t:network(1000/60)
+        maxReads=math.max(maxReads,reads()-old)
+        assert(a.calls+b.calls-sent<=1,"guests share a single snapshot budget")
+        if not t.net.peers[a].keys and not t.net.peers[b].keys then break end
+    end
+    for _,p in ipairs({a,b}) do
+        assert(p.items==1198 and not p.seen[400] and not p.seen[800])
+        for i=1,1200 do if i~=400 and i~=800 then assert(p.seen[i]==1) end end
+    end
+    check(a.first>=944 and b.first==1 and maxReads<=100,"each guest receives nearby wear first, with bounded texture work")
+    check(not t.cells[t.id(800,0)] and a.seen[1200] and b.seen[1200],
+        "removal during scanning keeps the swapped position and skips subsequent landscaping")
+    check(#logs==4 and logs[3]:find("Guest sync complete") and logs[4]:find("Guest sync complete"),
+        "synchronization logs one start and one finish per guest")
+    local old=reads()
+    for _=1,400 do t:network(16) end
+    check(reads()==old and #logs==4,"completed joins produce no further snapshot work")
+
+    local fallback=make(15)
+    local m=fallback.env.g_currentMission
+    m.userManager,m.playerSystem=mission.userManager,mission.playerSystem
+    local f=observer(fallback)
+    for n=1,25 do fallback.t:network(100) end
+    check(f.items==15 and not fallback.t.net.peers[f].keys,"missing player position cannot block a join")
+    local drop=observer(fallback)
+    drop.getIsConnected=function()return false end
+    fallback.t:network(16)
+    check(not fallback.t.net.peers[drop] and drop.calls==0,"disconnect releases an unfinished snapshot")
+
+    local simple=make(64)
+    local probes=countReads(simple)
+    simple.t:maintenance()
+    check(probes()==8,"idle maintenance checks at most two unmodified cells with four samples each")
+    local before=probes()
+    local p=observer(simple)
+    for _=1,5 do simple.t:network(16) end
+    check(p.items==64 and probes()-before==64*4,"treads use four expected-layer reads per saved position")
+    local normalized=make(3)
+    normalized.env.normalized=true
+    local np=observer(normalized)
+    normalized.t:network(16)
+    check(np.items==1 and normalized.t.net.peers[np].full==1,"one full layer search per snapshot step on normalized maps")
+    for _=1,4 do normalized.t:network(16) end
+    check(np.items==3 and #normalized.t.order==3,"normalized layers retain all valid marks")
+
+    local dense=machine(true,{})
+    for i=1,12 do
+        dense.plant(i,0,2,5)
+        for _=1,10 do dense.t:pass(i,0,{},false) end
+    end
+    local sample=countReads(dense)
+    local batch=observer(dense)
+    for _=1,5 do dense.t:network(16) end
+    check(batch.items==36 and sample()==48,"treads, vegetation and dirt share a current texture sample")
+
+    local many=machine(true,{})
+    many.plant(0,0,1,5)
+    for _=1,4 do many.t:pass(0,0,{},false) end
+    local patches=many.t.cells[0].patches
+    for _=1,17 do patches[#patches+1]=clone(patches[1]) end
+    local partial=observer(many)
+    many.t:network(16)
+    check(partial.items==9 and many.t.net.peers[partial].cell~=nil,"large plant groups split across frames")
+    for _=1,3 do many.t:network(16) end
+    check(partial.items==19 and partial.calls==3,"split plant groups finish without duplicate marks")
+    local interrupted=observer(many)
+    many.t:network(16)
+    many.land(0,0).layers[1]={[3]=255}
+    many.t:network(16)
+    check(interrupted.items==9 and not many.t.cells[0],"a repaint cancels the remainder of a split plant group")
+end
+
 local traffic=machine(true,{})
 local tracker=traffic.t
 local lengths={}
@@ -1938,7 +2077,11 @@ for i=1,1000 do
     for pass=1,3 do tracker:pass(i,0,{},true) end
     tracker:pass(i,0,tractor.vehicle,true)
 end
-for _=1,15 do tracker:network(50) end
+for _=1,math.ceil(5000/48) do
+    local before=#lengths
+    tracker:network(50)
+    assert(#lengths<=before+1,"more than one live batch per update")
+end
 local received=0
 for _,n in ipairs(lengths) do assert(n<=48); received=received+n end
 check(received==5000 and #tracker.net.out==0,"5,000 changes batched with no dropped operations")

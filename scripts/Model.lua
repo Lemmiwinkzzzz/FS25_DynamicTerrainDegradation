@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.15"}
+DTD = {version = "0.2.0.16"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -109,6 +109,8 @@ end
 function T:retire(c)
     self:mark(c,0)
     local tail = self.order[#self.order]
+    -- Moving an unscanned tail into a scanned slot must not hide it from a guest.
+    if tail~=c and self.net.scanning then self:joinMoved(c.slot,tail) end
     self.order[c.slot],tail.slot = tail,c.slot
     self.order[#self.order] = nil
     self.cells[T.id(c.i,c.j)] = nil
@@ -122,11 +124,10 @@ function T:forgetEdit(c)
 end
 
 function T:checkEdit(c)
-    if c.lastPaint and not c.edited and self:inspectTexture(c)==false then
-        self:forgetEdit(c)
-        return true
-    end
-    return false
+    if not c.lastPaint or c.edited then return false end
+    local valid,observed,full=self:inspectTexture(c)
+    if valid==false then self:forgetEdit(c) end
+    return valid==false,observed,full
 end
 
 function T:clockStamp(c)
@@ -336,18 +337,20 @@ end
 function T:maintenance()
     -- Also notice edits when no vehicle returns. Bound the extra texture
     -- reads independently of the monthly recovery budget.
-    for _=1,math.min(4,#self.order) do
+    for _=1,math.min(2,#self.order) do
         if self.editCursor>#self.order then self.editCursor=1 end
         local c=self.order[self.editCursor]
         if not c then break end
+        local full
         if c.lastPaint and self.tick>=(c.nextCheck or 0) then
             c.nextCheck=self.tick+2000
-            self:checkEdit(c)
+            full=select(3,self:checkEdit(c))
         end
         if self.order[self.editCursor]==c then self.editCursor=self.editCursor+1 end
+        if full then break end
     end
     local n = #self.order
-    local quota = math.min(n,512,math.max(8,math.ceil(n/100)))
+    local quota = math.min(n,128,math.max(8,math.ceil(n/100)))
     for _=1,quota do
         if self.sweep>#self.order then self.sweep=1 end
         local c=self.order[self.sweep]

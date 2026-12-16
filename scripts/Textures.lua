@@ -382,11 +382,25 @@ local function matchesHistory(w,c,current,encoded)
         or (c.unconfirmed~=nil and same(current,unpackSamples(w,c.unconfirmed),2))
 end
 
+-- A full byte weight already accounts for the entire sample. Verify all
+-- four corners. Normalized weights, mixed surfaces and edits use read().
+local function unchanged(self,c,texture)
+    if not texture or not getTerrainLayerAtWorldPos then return false end
+    local id=tonumber(texture:match("^(%d+):255$"))
+    if not id or not self.world.paintable[id] then return false end
+    for index=1,4 do
+        local x,y,z=position(self,c,index)
+        if getTerrainLayerAtWorldPos(self.world.root,id,x,y,z)~=255 then return false end
+    end
+    return true
+end
+
 function T:inspectTexture(c)
+    if unchanged(self,c,c.lastPaint) then return true,c.lastPaint,false end
     local current=read(self,c)
-    if not current then return nil end
+    if not current then return nil,nil,true end
     local encoded=pack(current)
-    return not c.lastPaint or matchesHistory(self.world,c,current,encoded),encoded
+    return not c.lastPaint or matchesHistory(self.world,c,current,encoded),encoded,true
 end
 
 function T:tile(i,j)
@@ -493,13 +507,17 @@ function T:paintCell(c,stage)
 end
 
 -- Send a late joiner only the material still present on the host's map.
-function T:currentTexture(c)
+function T:currentTexture(c,observed)
     if not c.lastPaint or c.lastPaint==c.original or self:ground(c.i,c.j)~=-1 then return end
-    if same(read(self,c),unpackSamples(self.world,c.lastPaint)) then return c.lastPaint end
+    -- Reuse only a sample from the same operation. Never send unconfirmed dirt.
+    if observed==c.lastPaint or (observed and same(unpackSamples(self.world,observed),
+            unpackSamples(self.world,c.lastPaint))) then return c.lastPaint end
 end
 
 function T:receiveTexture(c)
-    if self.host or not setTerrainLayerAtWorldPos or not paintable(self,c) then return end
+    if self.host or not setTerrainLayerAtWorldPos then return end
+    -- FS25 may have already sent the same material with the map.
+    if unchanged(self,c,c.texture) or not paintable(self,c) then return end
     local target=unpackSamples(self.world,c.texture)
     local current=target and read(self,c)
     if current then apply(self,c,target,current) end
