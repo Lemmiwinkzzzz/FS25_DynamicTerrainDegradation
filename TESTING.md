@@ -1,14 +1,30 @@
-# Player-hosted tests for 0.2.0.17
+# Player-hosted tests for 0.3.0.0
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
-Unless a test specifies another surface, use fresh grass with 0.60 softness for the listed pass counts. Older paths retain their previous wear rate.
+**Use a copy of the complete save folder.** The host writes format 9. Restore the backup before you return to 0.2.0.17. Enable tire marks on both PCs. Check both logs for `[DTD] Dynamic Terrain Degradation 0.3.0.0 ready`.
+
+Unless a test specifies another condition, use dry ground at 0.000 wetness and fresh grass with 0.60 softness. The host log reports the wetness when it enters a new range and when it reaches 0 or 1. A wet range entry alone does not mean the ground has reached 1.000.
+
+## Wet ground and darker tire marks
+
+1. Start a player-hosted session on Pfälzerwald. Check the host log for `[DTD] Map mud` and `[DTD] Ground wetness`. Record the selected layer. Use one tractor with the same tires, speed and camera angle throughout the comparison.
+2. Choose a level area outside fields. In dry conditions, paint two adjacent strips with the same dirt texture. Make **one pass** on the first strip. Take a screenshot with untouched soil beside the track. Leave the second strip unused. Make a separate established dirt path on grass. Leave another dry path as a control.
+3. Wait for the host log to report at least 0.650 wetness. Make one pass on the second strip. Compare the new tread with the untouched dirt beside it. Look for darker grooves and more relief. Check for orange color, solid black bands and loss of tread detail. Rain changes the lighting, so compare contrast within each screenshot.
+4. Drive along only one of the existing paths. Check for mud under traffic and look for `[DTD] Verified mud layer` after a material change. The unused control should keep its dirt texture. The game can make the whole scene look wet.
+5. Drive on fresh grass. Use the same two tire lines. At constant 1.000 wetness and 0.60 softness, expect plants to clear at pass 4, mud in the tire lines at 8, a filled center at 12 and shoulders at 16. At 0.000 wetness, expect the same sequence at 4, 10, 15 and 20 with dirt. If wetness changes, use the [wear table](GUIDE.md#wet-ground-and-mud) as a guide.
+6. Have a guest drive a new strip. Compare the path width and material on both PCs. Reconnect the guest while it is still wet. Check for the same ground after `[DTD] Guest sync complete`. Compare **new** marks after reconnecting. Old decals may differ between PCs. Check both PCs for repeated pauses.
+7. Paint a short section of the muddy road with gravel. Save and reload while wet. Check that mud remains elsewhere. Stop traffic and wait for wetness to reach 0.350 or lower. The active path should return to dirt in small batches. Check that the gravel remains. If a full month passes first, allow for normal recovery.
+8. Leave the heavy path idle. Check the shoulders at month 1 and the center at month 2. At month 3, check for the original ground and removal of tire marks. At month 4, check for plant recovery. Use the last crossing as the start date.
+9. Repeat on a map without suitable mud if available. Look for `[DTD] No suitable map mud`. Check for dirt paths and darker wet impressions. On each map, compare steering and wheel slip on natural and painted ground. Check that wet traffic does not paint fields, pavement or standing crops. Include an AI worker on a crop contract.
+
+For a failure, keep both logs and the host wear XML. Record the map, wetness messages, pass count and who drove. Include screenshots of a single pass and the surrounding ground.
 
 ## Guest synchronization and frame times
 
-1. Use copies of the same large farm for v0.2.0.15 and v0.2.0.17. Keep the same map, other mods, game speed, camera and graphics settings. Use the same ZIP on both PCs for each run.
+1. Use copies of the same large farm for v0.2.0.17 and v0.3.0.0. Keep the same map, other mods, game speed, camera and graphics settings. Use the same ZIP on both PCs for each run.
 2. Park all vehicles and stop AI workers. Record host frame times for one minute before the guest joins. Have the guest join near a worn path. Check frame times on both PCs during the join and for one minute after the last batch.
-3. For v0.2.0.17, keep the host log entries `[DTD] Guest sync started` and `[DTD] Guest sync complete`. Record the time and PC for each visible pause. Check that the initial transfer ends and does not restart while the same guest stays connected.
+3. For v0.3.0.0, keep the host log entries `[DTD] Guest sync started` and `[DTD] Guest sync complete`. Record the time and PC for each visible pause. Check that the initial transfer ends and does not restart while the same guest stays connected.
 4. Compare nearby vegetation and dirt on both PCs. After the transfer, check a distant road and drive across it. Compare the new tire marks. Repeat the join while the host drives and paints a different texture on part of an old road. Check that the replacement texture stays in place.
 5. Disconnect during the transfer and reconnect. Check that the new transfer completes. If a third PC is available, have both guests join at the same time. Check that both receive changes.
 6. Save, reload and advance four idle months. Verify plant and texture recovery, tire mark removal and preservation of the new landscaping.
@@ -48,7 +64,7 @@ Unless a test specifies another surface, use fresh grass with 0.60 softness for 
 
 ## Decorative vegetation and upgrades
 
-1. Back up the farm before the first save in format 8. Load a copy of a v0.2.0.13 save with a partially removed bush. Cross a worn square next to the remaining plant. Check both PCs. Repeat with a new bush for four passes.
+1. Back up the farm before the first save in format 9. Load a copy of a v0.2.0.13 save with a partially removed bush. Cross a worn square next to the remaining plant. Check both PCs. Repeat with a new bush for four passes.
 2. Check a matching plant one square away, a diagonal plant, a second row, a different plant state and adjacent grass. Only the directly hit plant and matching edge neighbors should clear. Check recovery after a full idle month on a vegetation-only path.
 3. Check plants before and after a guest reconnects. Check vehicle bending and visible foliage in FS25. Automated tests only check saved vegetation data.
 4. Revisit old dirt paths with no traffic. Check their original textures after recovery. New road widths require actual axle traffic after the upgrade.
@@ -71,9 +87,9 @@ Unless a test specifies another surface, use fresh grass with 0.60 softness for 
 
 ## Tire mark visibility
 
-1. Use separate copies of the same save for v0.2.0.16 and v0.2.0.17. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
-2. Paint a fresh strip of dirt outside a field. Drive across it once before any other traffic. Compare the new marks on both PCs. On maps with soil color data, check for more contrast with the same first-pass depth. Compare the ground beside the tire lines. Repeat with a guest driving, then with an AI worker. Look for a subtle soil tint from the first pass. Report any strong orange cast or sudden color changes. Check each log for `[DTD] Tread colors loaded` or `[DTD] No map dirt RGB`.
-3. Compare separate strips after 1, 2, 3, 4, 10, 15 and 20 passes. Use low side lighting to inspect the tread relief. The first three passes should have the same depth as v0.2.0.16. From pass four, check for deeper impressions than in v0.2.0.16. Overlapping marks can affect visibility. At 0.60 the mod preserves FS25 opacity.
+1. Use separate copies of the same save for v0.2.0.17 and v0.3.0.0. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
+2. Paint a fresh strip of dirt outside a field. Drive across it once before any other traffic. Compare the new marks on both PCs. Compare the dry tint and depth with the previous build. They should look similar. Compare the ground beside the tire lines. Repeat with a guest driving, then with an AI worker. Look for a subtle soil tint from the first pass. Report any strong orange cast or sudden color changes. Check each log for `[DTD] Tread colors loaded` or `[DTD] No map dirt RGB`.
+3. Compare separate strips after 1, 2, 3, 4, 10, 15 and 20 passes. Use low side lighting to inspect the tread relief. Check that dry tread depth follows the same progression as v0.2.0.17. Overlapping marks can affect visibility. At 0.60 the mod preserves FS25 opacity.
 4. Check whether new impressions follow the soil as dirt appears. Record separately whether old marks change color. Repeat on a custom map and after a guest reconnects. Check that roads and crop fields retain their usual tire marks.
 5. Leave a strip with only one pass idle for one month. Confirm that the marks clear without changes to the plants or texture. Repaint another strip, then drive over it again. Check for first-pass depth on the new soft surface.
 6. Compare frame rate and network delay with the previous build while several vehicles cross fresh grass. The host sends softness with tread counts. Check both logs for errors.

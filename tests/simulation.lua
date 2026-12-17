@@ -394,9 +394,9 @@ for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,
     local verge=mod.plant(9,2,2,5)
     for i=1,4 do t:pass(9,2,{},false) end
     check(verge[2][1]==0,"old boundaries allow wear from traffic with crop damage disabled")
-    check(t:save() and previous[file]["trails#format"]==8 and previous[file]["trails#options"]==nil
+    check(t:save() and previous[file]["trails#format"]==9 and previous[file]["trails#options"]==nil
         and previous[file]["trails#zones"]==nil and previous[file]["trails.zone(0)#name"]==nil,
-        "format 8 omits retired data")
+        "format 9 omits retired data")
     local again=machine(true,previous)
     local target=again.plant(40,40,3,6);target.ground=1
     again.t:pass(40,40,{},true)
@@ -1535,6 +1535,236 @@ do
     local function advanceMonths(sim,value)
         sim.t.months=value
         for i=1,math.max(5,math.ceil(#sim.t.order/8)+2) do sim.t:maintenance(); sim.t:network(100) end
+    end
+
+    -- Exercise the actual callbacks and stream for the dry, damp and wet
+    -- anchors. Layer zero is a real paint layer, not a sentinel.
+    do
+        local terrain={names={"mud01","dirt","grass01","mud02","gravel","MUD"},
+            mappings={dirt={layerName="dirt"},mud={layerName="MUD"}},children={0,3},
+            scene={{"dirt","0.4 0.2 0.1"},{"mud01","0.20 0.12 0.08"},{"mud02","0.30 0.18 0.12"}}}
+        local function moisture(s,value)
+            s.env.g_currentMission.environment.weather={getGroundWetness=function() return value end}
+            s.t:update(500)
+        end
+        local function layer(s,i,j,id)
+            local c=s.land(i,j or 0)
+            if id then c.layers={{[id]=255},{[id]=255},{[id]=255},{[id]=255}} end
+            return c.layers and next(c.layers[1]) or 2
+        end
+        local function imprint(s,i,r,depth,blend,alpha)
+            local w=s.vehicle(true,i*.5+.25,.25)
+            s.env.WheelDestruction.finalize(w)
+            local a,_,_,d,_,opacity,f=w.vehicle:updateTireTrackNode({wheel=w.wheel,linkNode=w.wheel.repr},true)
+            return math.abs(a-r)<.0005 and math.abs(d-depth)<1e-8 and math.abs(f-blend)<1e-8
+                and math.abs(opacity-(alpha or .1))<1e-8
+        end
+        local saved={}
+        local s=machine(true,saved,terrain)
+        local t=s.t
+        local blind=clone(terrain)
+        blind.scene=nil
+        local g=machine(false,{},blind)
+        mirror(s,g)
+        check(t.world.mud==0 and t.world.muds[3] and not t.world.muds[4] and not t.world.soils[0],
+            "combined MUD uses its first paintable member without changing the dry palette")
+        moisture(s,0)
+        check(imprint(s,0,.3,.045,.20),"dry first pass uses the previous tint, opacity and depth")
+        moisture(s,.5)
+        check(imprint(s,0,.22,.045*1.15,.30) and g.t.moisture==500,"damp preview and host wetness broadcast")
+        moisture(s,.75)
+        check(imprint(s,0,.3*.475,.045*1.25,.35),"smooth interpolation of depth, palette and tint")
+        moisture(s,1)
+        check(imprint(s,0,.08,.045*1.35,.40) and #t.order==0,"wet preview darkens without writing wear")
+        local a=s.plant(-2,0,2,6)
+        local run=axle(s,-2,2,0)
+        run(3)
+        check(a[2][1]==6 and layer(s,-2)==2,"no early wet vegetation removal")
+        run(1)
+        check(a[2][1]==0 and t.cells[t.id(-2,0)].n==4,"wet vegetation still needs four visits")
+        run(3)
+        check(layer(s,-2)==2,"seven wet passes leave the original grass material")
+        run(1)
+        local c=t.cells[t.id(-2,0)]
+        check(c.n==8 and c.bonus==2400 and c.paint==t.light and c.mud==0 and c.soil==1
+            and layer(s,-2)==0 and layer(g,-2)==0 and layer(g,0)==2,"wet light lines and host-selected mud")
+        check(imprint(s,-2,.08,.032*1.35,.4) and imprint(g,-2,.08,.032*1.35,.4),
+            "guest without local RGB receives wet tread color, depth and opacity")
+        run(4)
+        check(layer(s,0)==0 and layer(g,0)==0 and layer(s,3)==2 and c.paint==t.medium,"wet medium fills the center")
+        run(4)
+        check(layer(s,3)==0 and layer(g,3)==0 and c.paint==t.heavy and #t.muddy==7,"wet heavy adds both shoulders")
+        local late=machine(false,{},blind)
+        mirror(s,late)
+        check(late.t.synced and late.t.moisture==1000 and layer(late,-3)==0
+            and imprint(late,-2,.08,.020*1.35,.4),"late guest receives wet terrain and raw colors")
+        local file="savegame1/modSettings/DynamicTerrainDegradation.xml"
+        check(t:save() and saved[file]["trails#format"]==9,"write weather-aware history")
+        local re=machine(true,saved,terrain)
+        local rec=re.t.cells[t.id(-2,0)]
+        check(re.t.active and #re.t.muddy==7 and rec.bonus==4800 and rec.mud==0 and rec.soil==1
+            and re.t.marks[t.id(-2,0)]==20 and rec.original=="2:255","reload preserves wet wear, mud and dry target")
+        moisture(re,0/0)
+        check(#re.t.muddy==7 and re.t.moisture==0,"invalid weather cannot dry saved mud")
+        moisture(re,.36)
+        check(#re.t.muddy==7,"damp ground retains mud after loading")
+        moisture(re,.35)
+        check(#re.t.muddy==5,"drying starts at the low threshold with two cells per update")
+        for _=1,4 do re.t:update(16) end
+        check(#re.t.muddy==0 and layer(re,0)==1 and layer(re,3)==1 and rec.n==16
+            and rec.paint==t.heavy and rec.bonus==4800 and rec.months==0,"drying keeps wear, age, width and progress")
+        advanceMonths(re,1)
+        check(rec.paint==t.medium and not rec.bonus and layer(re,3)==2,"one month removes the dry shoulders and resets extra progress")
+        advanceMonths(re,3)
+        check(layer(re,-2)==2 and layer(re,0)==2 and not re.t.marks[t.id(-2,0)],"original grass and tread removal at month three")
+        advanceMonths(re,4)
+        check(#re.t.order==0,"wet wear history retires at month four")
+
+        layer(s,0,0,4)
+        layer(late,0,0,4)
+        moisture(s,0)
+        for _=1,8 do t:update(100) end
+        check(#t.muddy==0 and layer(s,0)==4 and not t.cells[0] and layer(late,0)==4,
+            "drying cannot paint over player landscaping")
+        check(layer(late,2)==1 and imprint(late,-2,.3,.02,.2) and late.t.moisture==0,
+            "live drying restores host dirt and the guest dry tint without a new pass")
+        moisture(s,.65)
+        check(layer(s,-2)==1 and #t.muddy==0,"weather alone cannot paint a road")
+        run(1)
+        check(layer(s,-2)==0 and layer(s,3)==0 and c.paint==t.heavy,"wet traffic converts an established road at the same stage")
+        advanceMonths(s,1)
+        check(c.mud==0 and layer(s,-2)==0 and layer(s,3)==2,"wet recovery keeps active mud and restores the shoulders")
+        advanceMonths(s,4)
+        check(#t.muddy==0 and #t.order==0 and not next(late.t.remoteMud),"recovery retires all wet cells and guest mud colors")
+
+        local mixed=machine(true,{},terrain)
+        moisture(mixed,.5)
+        local tractor=worker(mixed,0,0,false)
+        travel(mixed,tractor,9,false)
+        check(layer(mixed,0)==1 and mixed.t.cells[0].bonus==1350,"damp traffic can reach dirt earlier without painting mud")
+        moisture(mixed,.649)
+        travel(mixed,tractor,1,false)
+        check(layer(mixed,0)==1,"no mud below the wet threshold")
+        moisture(mixed,.65)
+        travel(mixed,tractor,1,false)
+        check(layer(mixed,0)==0,"existing light dirt converts at the wet threshold")
+        local archive={}
+        local prior=machine(true,archive,terrain)
+        travel(prior,worker(prior,0,0,false),10,false)
+        prior.t:save()
+        archive[file]["trails#format"]=8
+        local upgrade=machine(true,archive,terrain)
+        check(upgrade.t.active and upgrade.t.cells[0].paint==t.light and #upgrade.t.muddy==0
+            and upgrade.env.writes==0,"format 8 dry paths load without repainting")
+        local invalid=clone(saved)
+        invalid[file]["trails.cell(0)#mud"]=4
+        check(not machine(true,invalid,terrain).t.active,"reject a saved mud ID that points to gravel")
+
+        local plain=machine(true,{})
+        moisture(plain,1)
+        travel(plain,worker(plain,0,0,false),8,false)
+        check(not plain.t.world.mud and layer(plain,0)==1 and #plain.t.muddy==0,"no map mud falls back to the selected dirt")
+        check(imprint(plain,0,.40/.75,.032*1.35,.4),"missing RGB uses wet scaling on the original wheel color")
+        local onlyMud=clone(terrain)
+        onlyMud.scene={{"mud01","0.20 0.12 0.08"}}
+        local native=machine(true,{},onlyMud)
+        moisture(native,.75)
+        check(imprint(native,0,.475*(.5/.75+.1),.045*1.25,.35),
+            "a map with mud RGB alone interpolates the wheel tint")
+        local noMud=clone(terrain)
+        noMud.names={"mudTracks01","dirt","grass01","asphalt","gravel","MUD"}
+        check(not machine(true,{},noMud).t.world.mud,"ignore track and hard surface members of MUD")
+        local custom=clone(terrain)
+        custom.names={"valley01","dirt","grass01","valley02","gravel","VALLEY"}
+        custom.mappings={animalMud={layerName="VALLEY"}}
+        check(machine(true,{},custom).t.world.mud==0,"honor an explicit animal mud mapping with custom names")
+
+        local many=machine(true,{},terrain)
+        moisture(many,1)
+        for i=1,100 do
+            for n=1,8 do many.t:pass(i,0,{},false) end
+        end
+        check(#many.t.muddy==100,"drying index contains only muddy positions")
+        local reads=0
+        local get=many.env.getTerrainLayerAtWorldPos
+        many.env.getTerrainLayerAtWorldPos=function(...)
+            reads=reads+1
+            return get(...)
+        end
+        many.env.blockWrites=true
+        moisture(many,0)
+        check(#many.t.muddy==100 and many.t.muddy[1].retryPaint,"failed dry brush retains the mud and schedules a retry")
+        many.env.blockWrites=false
+        local peak=0
+        for _=1,49 do
+            reads=0
+            many.t:update(16)
+            peak=math.max(peak,reads)
+        end
+        check(#many.t.muddy==2 and peak<=24,"work stays bounded while unrelated wet positions dry")
+        many.t:update(5000)
+        check(#many.t.muddy==0 and #many.t.order==100,"retry finishes drying without losing wear")
+        local race=machine(false,{},terrain)
+        stream(race.env)
+        local data={}
+        local notice=s.env.DTDFrameEvent.emptyNew()
+        notice.weatherOnly=true
+        notice:writeStream(data,client)
+        race.env.DTDFrameEvent.emptyNew():readStream(data,server)
+        check(not race.t.synced and race.t.moisture==s.t.moisture,"a weather broadcast cannot acknowledge a pending join")
+        local forged=s.env.DTDFrameEvent.emptyNew()
+        forged.moisture=0
+        forged:run(client)
+        check(s.t.moisture==650,"a guest cannot change host weather")
+        local mixedSave={}
+        local over=machine(true,mixedSave,terrain)
+        moisture(over,1)
+        travel(over,worker(over,0,0,false),3,false)
+        over.t:save()
+        local again=machine(true,mixedSave,terrain)
+        moisture(again,.5)
+        travel(again,worker(again,0,0,false),5,false)
+        check(again.t.cells[0].bonus==1650 and layer(again,0)==2,"fractional wet progress survives a save and a change of weather")
+        moisture(again,0)
+        travel(again,worker(again,0,0,false),1,false)
+        check(layer(again,0)==1 and again.t.cells[0].n==9,"dry traffic keeps accrued wear without creating fresh mud")
+        local localMud=machine(true,{},terrain)
+        layer(localMud,0,0,3)
+        moisture(localMud,1)
+        travel(localMud,worker(localMud,0,0,false),8,false)
+        check(layer(localMud,0)==3 and localMud.t.cells[0].mud==3 and imprint(localMud,0,.12,.032*1.35,.4),
+            "original local mud takes priority for both material and tint")
+        moisture(localMud,0)
+        advanceMonths(localMud,4)
+        check(layer(localMud,0)==3 and #localMud.t.muddy==0,"natural mud returns after full recovery")
+        local shared=clone(terrain)
+        shared.span=2
+        local pair=machine(true,{},shared)
+        moisture(pair,1)
+        travel(pair,worker(pair,0,0,false),8,false)
+        travel(pair,worker(pair,-1,0,false),1,false)
+        local adjacent=pair.t.cells[t.id(-1,0)]
+        check(adjacent.mud==0 and adjacent.original=="2:255" and #pair.t.muddy==2,"shared wet vertex preserves original soil")
+        moisture(pair,0)
+        check(not adjacent.mud and #pair.t.muddy==0 and layer(pair,0)==1 and adjacent.lastPaint=="1:255",
+            "dry one shared vertex once and update all claimants")
+        advanceMonths(pair,4)
+        check(layer(pair,0)==2 and #pair.t.order==0,"restore shared vertex after drying")
+        local neighbor=machine(true,{},shared)
+        moisture(neighbor,0)
+        travel(neighbor,worker(neighbor,0,0,false),10,false)
+        moisture(neighbor,1)
+        travel(neighbor,worker(neighbor,-1,0,false),1,false)
+        check(layer(neighbor,0)==0 and #neighbor.t.muddy==2,"a different wheel band can wet a shared dirt position")
+        local field=machine(true,{},terrain)
+        field.plant(0,0,3,5).ground=2
+        moisture(field,1)
+        travel(field,worker(field,0,0,false),20,true)
+        check(field.land(0,0)[3][1]==5 and #field.t.order==0,"wet weather preserves AI crop protection")
+        field.plant(2,0,1,5).ground=8
+        travel(field,field.vehicle(true,1.25,.25),4,true)
+        check(not field.t.cells[t.id(2,0)].bonus and imprint(field,2,1,.037,0)
+            and field.env.writes==0,"planted grass retains dry field rules in wet weather")
     end
 
     -- Road plants have a stable rank on the foliage grid. The paint grid

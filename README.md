@@ -8,7 +8,7 @@ Take the same shortcut from the barn to the pasture every day and you’ll start
 
 Players and AI workers can make paths through wild grass, forest plants and bare soil. Softer ground shows deeper tire marks and wears faster. Painting a new texture resets wear in that area. AI wheels leave field crops and planted grass intact. When you drive, repeated passes can damage crops if FS25 allows crop destruction.
 
-Wear and recovery are automatic.
+On wet ground, fresh tire marks look darker and deeper. Traffic can turn a dirt road into mud if the map has a suitable texture. As the ground dries, the dirt returns. Wear and recovery are automatic.
 
 ## Single-player and multiplayer
 

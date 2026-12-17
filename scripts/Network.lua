@@ -81,7 +81,7 @@ DTDFrameEvent={}
 local frameMT=Class(DTDFrameEvent,Event)
 InitEventClass(DTDFrameEvent,"DTDFrameEvent")
 
--- An empty server frame acknowledges the join, even on a new save.
+-- Empty frames carry either a join acknowledgement or a weather update.
 function DTDFrameEvent.emptyNew()
     local event=Event.new(frameMT)
     event.items={}
@@ -93,10 +93,20 @@ local function frame(items)
     return event
 end
 
--- Each location has at most one selected soil color.
+function T:sendWeather()
+    local event=DTDFrameEvent.emptyNew()
+    event.weatherOnly=true
+    g_server:broadcastEvent(event,false)
+end
+
+-- Only send a second raw RGB value when mud has a different tint.
 local FIELD,NATIVE,UNIFORM=0,1,2
 function DTDFrameEvent:writeStream(s,connection)
     streamWriteUIntN(s,#self.items,6)
+    if #self.items==0 then
+        streamWriteBool(s,self.weatherOnly==true)
+        streamWriteUIntN(s,T.moisture,10)
+    end
     for _,v in ipairs(self.items) do
         streamWriteUIntN(s,v.kind,2)
         streamWriteInt32(s,v.i)
@@ -118,12 +128,16 @@ function DTDFrameEvent:writeStream(s,connection)
             streamWriteUIntN(s,v.value,8)
             if v.value>0 then
                 streamWriteUIntN(s,v.softness or T.neutral,10)
-                local colors=T:treadColors(T.id(v.i,v.j))
+                local colors,mud=T:treadColors(T.id(v.i,v.j))
                 local mode=colors==nil and FIELD or colors==T.nativeTint and NATIVE
                     or UNIFORM
                 streamWriteUIntN(s,mode,2)
                 if mode==UNIFORM then
                     streamWriteInt32(s,colors)
+                end
+                if mode~=FIELD then
+                    streamWriteBool(s,mud~=nil)
+                    if mud then streamWriteInt32(s,mud) end
                 end
             end
         end
@@ -132,7 +146,12 @@ end
 
 function DTDFrameEvent:readStream(s,connection)
     self.items={}
-    for n=1,streamReadUIntN(s,6) do
+    local count=streamReadUIntN(s,6)
+    if count==0 then
+        self.weatherOnly=streamReadBool(s)
+        self.moisture=streamReadUIntN(s,10)
+    end
+    for n=1,count do
         local v={kind=streamReadUIntN(s,2)}
         v.i=streamReadInt32(s)
         v.j=streamReadInt32(s)
@@ -160,6 +179,7 @@ function DTDFrameEvent:readStream(s,connection)
                 elseif mode==UNIFORM then
                     v.colors=streamReadInt32(s)
                 end
+                if mode~=FIELD and streamReadBool(s) then v.mud=streamReadInt32(s) end
             end
         end
         self.items[n]=v
@@ -169,7 +189,11 @@ end
 
 function DTDFrameEvent:run(connection)
     if not connection:getIsServer() or g_server~=nil or not T.active or not T.world then return end
-    if #self.items==0 then T.synced=true; return end
+    if #self.items==0 then
+        if self.moisture and self.moisture<=1000 then T:setWetness(self.moisture) end
+        if not self.weatherOnly then T.synced=true end
+        return
+    end
     for _,v in ipairs(self.items) do
         if v.kind==0 then
             -- Live recovery only. Never replay an erase in a join snapshot.
@@ -177,7 +201,7 @@ function DTDFrameEvent:run(connection)
         elseif v.kind==1 then
             local k=T.id(v.i,v.j)
             T.marks[k]=v.value>0 and v.value or nil
-            T.remoteColors[k]=v.colors
+            T.remoteColors[k],T.remoteMud[k]=v.colors,v.mud
             T.remoteSoftness[k]=v.softness
         elseif v.kind==2 then
             if T:ground(v.i,v.j)==v.ground then T:transition(v,v.patch,v.reverse) end

@@ -59,7 +59,7 @@ local function preview(vehicle,wheel,i,j,k)
     if entry.key~=k or entry.root~=root or now>=entry.expires then
         local _,kind,_,_,softness=T:classify(i,j,nil,false)
         entry.key,entry.expires=k,now+250
-        entry.i,entry.j,entry.root,entry.color=i,j,root,nil
+        entry.i,entry.j,entry.root,entry.color,entry.mudColor=i,j,root,nil,nil
         entry.profile=kind=="wild" and softness~=T.plantsOnly and T.profile(softness) or nil
         entry.opposite=nil
         if entry.profile and wheel.repr and vehicle.spec_wheels then
@@ -90,13 +90,17 @@ local function render(vehicle,original,node,allowed,...)
         end
         if profile then
             local depth=profile.depth[count or 1]
-            local r,g,b,blend=T:treadColor(k,x,z,entry)
+            local r,g,b,blend,native=T:treadColor(k,x,z,entry)
+            if blend>0 then depth=depth*T.depthFactor end
             local physics=wheel.physics
             local sample=setmetatable({}, {__index=physics})
             function sample:getGroundAttributes()
                 local red,green,blue,_,material,alpha=physics:getGroundAttributes()
                 -- Keep native zero and the neutral grass response intact.
                 local opacity=math.min(1,(alpha or 0)*profile.alpha)
+                if native then
+                    return r+red*native,g+green*native,b+blue*native,depth,material,opacity,blend
+                end
                 return r or red,g or green,b or blue,depth,material,opacity,blend
             end
             local view=setmetatable({physics=sample},{__index=wheel})
@@ -284,8 +288,10 @@ function T:update(dt)
         if self:foliageChanged(flora) then self:mapLayers() end
     end
     if self.host then
+        self:updateWeather(dt)
         self:advance(dt,calendar(g_currentMission.environment))
         self:maintenance()
+        self:dryMud()
     end
     self:network(dt)
 end

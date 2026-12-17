@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.17"}
+DTD = {version = "0.3.0.0"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -58,6 +58,9 @@ end
 function T:reset()
     self.cells,self.order,self.marks = {},{},{}
     self.palette,self.remoteColors,self.remoteSoftness=nil,{},{}
+    self.remoteMud,self.muddy,self.dryCursor={},{},1
+    self.weatherWait,self.weatherState=nil,nil
+    self:setWetness(0)
     self.soilMemory=setmetatable({},{__mode="k"})
     self.previews=setmetatable({},{__mode="k"})
     self.routes=setmetatable({},{__mode="k"})
@@ -96,6 +99,7 @@ function T:insert(c)
     local k = T.id(c.i,c.j)
     c.slot = #self.order+1
     self.order[c.slot],self.cells[k]=c,c
+    if c.mud then self:setMud(c,c.mud) end
 end
 
 function T:mark(c,passes)
@@ -108,6 +112,7 @@ end
 
 function T:retire(c)
     self:mark(c,0)
+    if c.mud then self:setMud(c,nil) end
     local tail = self.order[#self.order]
     -- Moving an unscanned tail into a scanned slot must not hide it from a guest.
     if tail~=c and self.net.scanning then self:joinMoved(c.slot,tail) end
@@ -198,23 +203,29 @@ function T:pass(i,j,vehicle,allowCrop,opposite)
         c.patches,c.n={},0
     end
     self:clockStamp(c)
+    if kind=="wild" and c.softness~=T.plantsOnly and c.n<T.maxPasses and self.wearBonus>0 then
+        c.bonus=(c.bonus or 0)+self.wearBonus
+    end
     c.n = math.min(kind=="wild" and T.maxPasses or 25,c.n+1)
-    if c.n < WEAR_PASSES then
-        if kind=="wild" then self:mark(c,c.n) end
+    -- Vegetation and field rules use actual visits. Only soil wear and
+    -- the depth of new impressions use extra progress from wet traffic.
+    if c.n>=WEAR_PASSES then self:damage(c) end
+    if kind~="wild" then
+        if kind=="grass" and c.n>=WEAR_PASSES then self:mark(c,c.n) end
         return
     end
-    self:damage(c)
-    if kind=="crop" or c.softness==T.plantsOnly then return end
-    self:mark(c,c.n)
-    if kind=="wild" then
-        local level = T.stage(c.n,c.softness)
-        if level>c.paint and not c.legacyPaint then
-            local applied=self:paintCell(c,level)
-            if applied then c.paint=level
-            elseif applied==false then self:forgetEdit(c); return end
-        end
-        return c
+    if c.softness==T.plantsOnly then return end
+    local wear=T.wear(c)
+    self:mark(c,wear)
+    local level=math.max(c.paint,T.stage(wear,c.softness))
+    local covered=(c.cover or 0)>self.months+1e-6
+    local wetRoad=self:needsMud(c) and (level>0 or covered or self:sharedPaint(c,true))
+    if not c.legacyPaint and (level>c.paint or wetRoad) then
+        local applied=self:paintCell(c,math.max(level,T.light),true)
+        if applied then c.paint=level
+        elseif applied==false then self:forgetEdit(c); return end
     end
+    if c.n>=WEAR_PASSES then return c end
 end
 
 -- Older saves can have a different pass count for the same paint strength.
@@ -252,7 +263,7 @@ end
 -- stops enhancing new marks but cannot remove a segment already drawn.
 function T:eraseTracks(i,j)
     local k=T.id(i,j)
-    self.marks[k],self.remoteColors[k],self.remoteSoftness[k]=nil,nil,nil
+    self.marks[k],self.remoteColors[k],self.remoteSoftness[k],self.remoteMud[k]=nil,nil,nil,nil
     if self:ground(i,j)~=-1 then return end
     local x,z=i*.5,j*.5
     local erase=FSDensityMapUtil.eraseTireTrack
@@ -296,7 +307,7 @@ function T:recover(c)
                 self:forgetEdit(c)
                 return
             end
-            c.paint,c.n=target.paint,T.profile(c.softness).passes[index]
+            c.paint,c.n,c.bonus=target.paint,T.profile(c.softness).passes[index],nil
             c.months=c.months+elapsed
             if target.paint==0 then
                 clearRecoveredTracks(self,c)
@@ -317,14 +328,14 @@ function T:recover(c)
             c.paint=0
         end
         clearRecoveredTracks(self,c)
-        c.n,c.months=0,deadline-1
+        c.n,c.months,c.bonus=0,deadline-1,nil
         return
     end
     local applied=self:restore(c)
     if applied then
         clearRecoveredTracks(self,c)
         if c.cover then
-            c.n,c.paint,c.patches=0,0,{}
+            c.n,c.paint,c.patches,c.bonus=0,0,{},nil
             self:clockStamp(c)
         else
             self:retire(c)

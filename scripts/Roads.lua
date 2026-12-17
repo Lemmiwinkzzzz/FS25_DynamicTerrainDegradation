@@ -40,12 +40,12 @@ end
 
 local function extend(self,c,soil,duration)
     local deadline=self.months+duration
-    if c.cover and c.cover>=deadline then return true end
+    if c.cover and c.cover>=deadline and not self:needsMud(c) then return true end
     if not c.slot then self:insert(c) end
     c.soil=c.soil or soil
-    local ok=self:paintCell(c,T.light)
+    local ok=self:paintCell(c,T.light,true)
     if ok then
-        c.cover=deadline
+        c.cover=math.max(c.cover or 0,deadline)
         return true
     elseif ok==false then
         self:forgetEdit(c)
@@ -58,7 +58,7 @@ end
 -- Use each wheel's original softness, including the interval after heavy.
 local function progress(c)
     local passes=T.profile(c.softness).passes
-    return .5+.5*(c.n-passes[3])/(passes[4]-passes[3])
+    return .5+.5*(T.wear(c)-passes[3])/(passes[4]-passes[3])
 end
 
 -- Stable across direction, reloads and Lua number types. Keep products

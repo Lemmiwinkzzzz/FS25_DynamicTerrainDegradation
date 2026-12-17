@@ -7,13 +7,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.17 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.0 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before upgrading.** Versions 0.2.0.15 through 0.2.0.17 use the same wear history format (8). To return to an older build, restore the backup. Keep only one copy of the mod in the mods folder.
+**Back up the save before upgrading.** Version 0.3.0.0 reads earlier wear records, including format 8 from 0.2.0.17. It writes format 9 to store wet wear and temporary mud. Older builds cannot read this format. To return to an older build, restore the backup. Keep only one copy of the mod in the mods folder.
 
 The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
@@ -27,7 +27,7 @@ One vehicle and its attachments count as one pass over a spot in six seconds. Ot
 
 **Pass four clears eligible ground cover under the tires at every softness.** This includes wild grass, meadow and plants that the map registers as decorative or paintable foliage. Check the layer names in the log after `[DTD] Registered ground cover`. When a tire hits a registered decorative plant, the mod checks the four squares that share an edge with the worn square. It clears only matching layers and plant states. This check stops after one step. Two separate plants with the same state can both clear. Branches from plants outside this area can still extend into the track. Trees, static objects and field rules remain unchanged.
 
-The host records the original softness of each half-metre square on the first pass. Painting dirt as the path develops does not change its wear rate. Grass at 0.60 sets the baseline.
+The host records the original softness of each half-metre square on the first pass. The original softness stays fixed when the mod paints dirt or mud. The following tables assume dry ground. Grass at 0.60 sets the baseline.
 
 | Original softness | Wear and depth factor | Light dirt | Moderate dirt | Established path | Opacity factor |
 | --- | --- | --- | --- | --- | --- |
@@ -40,7 +40,7 @@ The host records the original softness of each half-metre square on the first pa
 
 The dirt columns show the first pass at each stage. The mod interpolates the factors between rows and rounds each required pass count up. It uses the map material to distinguish firm natural ground from pavement. At zero softness, only dirt, grass, sand and leaves qualify for soil wear. On pavement, plants can clear but the mod does not paint dirt or change tire marks.
 
-### Grass example at 0.60 softness
+### Dry grass example at 0.60 softness
 
 | Passes | Effect | Time to full recovery |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ To widen a road, both tires must reach the required stage. The slower side sets 
 
 At medium wear, the mod starts to clear plants between the tires. At heavy wear, it starts to clear the shoulders. Each area goes from 50% to 100% over the same number of passes. The interval equals the difference between the medium and heavy pass counts. The tire with less progress sets the rate for both sides.
 
-| Pass on grass at 0.60 | Center cleared | Shoulders cleared |
+| Dry pass on grass at 0.60 | Center cleared | Shoulders cleared |
 | --- | --- | --- |
 | 14 | 0% | 0% |
 | 15 | 50% | 0% |
@@ -73,15 +73,35 @@ These percentages are targets for eligible half-metre squares along a path. A sh
 
 This change applies to wild grass, meadow and registered decorative plants on the road. It adds no tire marks or direct passes. Only a direct hit can start a check for matching plants in adjacent squares. When paths overlap, the original material returns after the last active use of the paint position expires.
 
+### Wet ground and mud
+
+The host reads FS25 ground wetness every half second. The same reading applies to the whole map. The mod uses a range from 0 to 1. These values are design targets for testing. Local puddles and the rain animation do not control the effect.
+
+| Ground wetness | Wear per pass | Visual depth factor | Terrain / tint | Tint RGB factor | Light / medium / heavy passes on grass at 0.60 |
+| --- | --- | --- | --- | --- | --- |
+| 0.00 | 1.00 | 1.00 | 80% / 20% | 0.75 | 10 / 15 / 20 |
+| 0.50 | 1.15 | 1.15 | 70% / 30% | 0.55 | 9 / 14 / 18 |
+| 1.00 | 1.30 | 1.35 | 60% / 40% | 0.40 | 8 / 12 / 16 |
+
+The mod interpolates between rows. The counts assume constant wetness. Each pass adds wear at the current rate. The host saves fractional progress. Every full unit of wear advances the path and the clearing of plants between the wheels and on the shoulders. Vegetation directly under tires still clears on the fourth actual pass.
+
+- At 0.65 or higher, traffic can paint mud once the path reaches light wear. Driving over an existing dirt path can also turn it to mud. Rain alone does not paint the map.
+- The mod first checks for an eligible mud layer on the original ground. Otherwise it uses a map mud mapping or a recognized mud layer. For a combined brush, the mod uses the first suitable member. Without a suitable mud layer, the selected dirt stays in use. The mod adds no textures.
+- Between 0.35 and 0.65, existing mud stays in place until recovery or drying. New dirt paths can form.
+- At 0.35 or lower, the host processes up to two muddy cells per update. An active path returns to its selected dry soil. Drying preserves the width, wear and recovery date. Large areas can take time to dry. The original ground returns during normal recovery.
+- If a wetness reading is missing or outside the supported range, the host uses dry tread and wear values. Automatic drying waits for a valid reading. Monthly recovery continues.
+
+These changes apply to eligible ground outside fields. The mod does not set tire friction, vehicle mass or ground height. Map materials can have different physical properties. Check vehicle behavior on each map.
+
 ### Tire marks
 
-From the first pass on eligible ground outside fields, new tire marks use **80% terrain color and 20% soil color**. The mod multiplies the FS25 opacity by the factor above and limits it to 100%. A mark that FS25 suppresses stays invisible.
+From the first pass, the mod adjusts the color and visual depth of new impressions. Wetness does not change the opacity multiplier. The mod applies the original softness factor to FS25 opacity and limits the result to 100%. A mark that FS25 suppresses stays invisible.
 
-The mod multiplies the red, green and blue values of the selected soil by 0.75 before the blend. Only the 20% soil contribution changes. The ground texture stays the same. If the soil has no color data, the mod applies the same multiplier to the map dirt color. If neither color is available, the mod uses the original FS25 wheel color without the multiplier.
+The tint starts with the selected soil color. Above 0.50 wetness it shifts toward the map mud color if available. The RGB factor in the table darkens only this tint. The terrain portion retains the game color. If the soil has no RGB values, the mod uses the map dirt color. If both are missing, the mod uses the original wheel color at dry brightness and scales it down as wetness increases.
 
-These percentages control the color of new impressions. Existing marks may still be visible. Check changes to old marks in the game.
+FS25 draws the marks. The mod does not redraw existing marks when the weather changes. Overlapping marks and lighting can affect the result.
 
-Repeated traffic reduces the visual depth of new impressions. The table shows the baseline for grass. The mod multiplies each depth by the wear factor. It places the last three depth values at the actual dirt stages for that square and interpolates between stages. The values have no physical units. They do not change vehicle handling or soil height.
+Repeated traffic reduces the visual depth of new marks. The table below gives the dry baseline for grass. The mod multiplies these values by the softness and wetness factors. The last three values follow the actual wear stages. The mod interpolates between stages. The values have no physical units.
 
 | Pass | Visual depth |
 | --- | --- |
@@ -93,7 +113,7 @@ Repeated traffic reduces the visual depth of new impressions. The table shows th
 | 15 | 0.026 |
 | 20 and later | 0.020 |
 
-Each PC uses the map palette for the first impression. Before the host update arrives, a guest can briefly see the local preview color. The host sends the pass count, original softness and selected color. The host saves the soil layer and uses its color again after a reload.
+Each PC uses the map palette for the first impression. Before the host update arrives, a guest can briefly see the local preview color. The host sends the tread stage, original softness and available soil and mud colors. A change of wetness requires only one weather update for the map. The host saves the soil layer and uses its color again after a reload.
 
 ### Landscaping
 
@@ -101,7 +121,7 @@ When the host detects a new terrain texture, it discards the previous pass count
 
 The host compares layer weights during traffic, in small background checks and before saving. A brush stroke that leaves the same layer mix within rounding tolerance cannot be distinguished from an unchanged surface. Earlier builds did not record the texture before the first dirt application, so edits made before upgrading may be undetectable.
 
-### How the mod selects soil
+### How the mod selects dry soil
 
 The host selects a material in this order.
 
@@ -153,6 +173,12 @@ On unchanged ground, the mod checks the recorded material at four points. A diff
 - The grid, wheel sampling and gradual recovery produce a distinct path shape. Maps need registered vegetation, terrain attributes and a dirt layer for every effect.
 - Automated tests simulate a host and guests. Live sessions with multiple players, different maps and long-running saves still need field testing. See [the checklist](TESTING.md).
 
+### GIANTS references
+
+- [Wheels](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=78&class=826) shows how FS25 reads ground wetness.
+- [TireTracks](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=78&class=811) shows how the wheel supplies the renderer with the ground attributes.
+- [addTrackPoint](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=engine&category=31&function=858) defines the terrain blend, color, alpha and bumpiness inputs. The mod selects the factors and thresholds above.
+
 ## Build and verify
 
 From the repository root with Python 3.10+ and Lua 5.3+ installed, run
@@ -167,4 +193,4 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.17`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.0`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.

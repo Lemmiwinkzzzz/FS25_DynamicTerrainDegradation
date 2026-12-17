@@ -86,6 +86,47 @@ local function mapSoils(w)
     end
 end
 
+-- Use only paintable map layers. Prefer an explicit mud mapping and
+-- preserve the map author's member order for a combined brush.
+local mudNames={mud=1,animalmud=2,muddark=3,mudlight=4}
+local function mapMud(w)
+    local mappings=g_groundTypeManager and g_groundTypeManager.groundTypeMappings or {}
+    local blocked={}
+    local mapped={}
+    for name,entry in pairs(mappings) do
+        if type(name)=="string" and type(entry)=="table" and type(entry.layerName)=="string" then
+            local kind=key(name)
+            local id=w.byLayerName[entry.layerName:lower()]
+            if mudNames[kind] then
+                if id then mapped[id]=math.min(mapped[id] or 5,mudNames[kind]) end
+            elseif unsuitable(kind) then
+                for _,sub in ipairs(members(w,id)) do blocked[sub]=true end
+            end
+        end
+    end
+    local best
+    for i,name in ipairs(w.layerNames) do
+        local id=i-1
+        local kind=key(name)
+        local rank=mapped[id] or (mudNames[kind] and 4+mudNames[kind])
+        if rank and (kind=="animalmud" or not unsuitable(kind)) then
+            if not w.groups[id] then rank=rank+.5 end
+            for _,sub in ipairs(members(w,id)) do
+                local child=key(w.layerNames[sub+1])
+                if not blocked[sub] and (child=="animalmud" or not unsuitable(child)) then
+                    w.muds[sub]=true
+                    if not best or rank<best then best,w.mud=rank,sub end
+                end
+            end
+        end
+    end
+    if w.mud then
+        print(string.format("[DTD] Map mud %s (layer %d).",w.layerNames[w.mud+1],w.mud))
+    else
+        print("[DTD] No suitable map mud. Wet paths use the selected soil.")
+    end
+end
+
 -- Each peer reads the map palette once for the first impression. The host
 -- supplies the colors for counted passes, including the late join snapshot.
 -- Keep the path on the mission. The map listener can run after loadMap.
@@ -138,8 +179,8 @@ local function loadColors(self,w)
     end
     local count=0
     w.colors={}
-    for id in pairs(w.soils) do
-        local color=self.palette[w.layerNames[id+1]:lower()]
+    for _,id in ipairs(w.layers) do
+        local color=(w.soils[id] or w.muds[id]) and self.palette[w.layerNames[id+1]:lower()]
         if color then
             w.colors[id]=color
             count=count+1
@@ -148,7 +189,7 @@ local function loadColors(self,w)
     if w.colors[w.dirt] then
         print(string.format("[DTD] Tread colors loaded for %d soil layers. Base %s.",count,w.layerNames[w.dirt+1]))
     else
-        print("[DTD] No map dirt RGB. FS25 wheel color supplies the 20% tint.")
+        print("[DTD] No map dirt RGB. FS25 wheel color supplies the soil tint.")
     end
 end
 
@@ -157,6 +198,7 @@ function T:mapTextures(w)
     -- Use independent cells when the grid is smaller or unknown.
     w.span=getTerrainHeightmapUnitSize and getTerrainHeightmapUnitSize(w.root)==1 and 2 or 1
     w.layers,w.layerNames,w.paintable={},{},{}
+    w.muds,w.mud={},nil
     w.groups,w.byLayerName,w.soils,w.dirt={},{},{},nil
     if not getTerrainNumOfLayers or not getTerrainLayerName then return end
     for id=0,getTerrainNumOfLayers(w.root)-1 do
@@ -172,6 +214,7 @@ function T:mapTextures(w)
         end
     end
     mapSoils(w)
+    mapMud(w)
     loadColors(self,w)
     if w.dirt then
         print(string.format("[DTD] Map dirt %s (layer %d), %d readable layer candidates",w.layerNames[w.dirt+1],w.dirt,#w.layers))
@@ -256,10 +299,8 @@ local function read(self,c,only)
     return samples
 end
 
--- A uniform cell needs one packed Int32. A missing map color uses the
+-- Each raw palette color needs one packed Int32. A missing map color uses the
 -- native wheel RGB (-1). A field without a soil selection keeps blend zero.
-local SOIL_BLEND=.20
-local SOIL_RGB_FACTOR=.75
 T.nativeTint=-1
 local function channel(value)
     return math.min(1023,math.floor(value*1023+.5))
@@ -297,43 +338,79 @@ function T:observe(root,c,snapshot)
     return id
 end
 
-local function tint(w,id)
+-- Keep the original dirt choice separate from temporary mud. A wheel
+-- on natural mud can keep its local variant instead of the map default.
+function T:mudFor(c)
+    local w=self.world
+    if not w.mud then return end
+    local localId=c.original and tonumber(c.original:match("^(%d+):255$"))
+    return w.muds[localId] and localId or w.mud
+end
+
+function T:needsMud(c)
+    return self.wet and not c.mud and self.world.mud~=nil
+end
+
+-- Send unscaled colors once. A weather change then needs no cell updates.
+local function tints(w,id,mud)
     local colors=w.colors or {}
     local rgb=colors[id] or colors[w.dirt]
-    if not rgb then return T.nativeTint end
-    -- Apply once before packing the preview or host color. Guests use
-    -- the received value directly. Leave the map palette untouched.
-    return packColor(rgb[1]*SOIL_RGB_FACTOR,rgb[2]*SOIL_RGB_FACTOR,rgb[3]*SOIL_RGB_FACTOR)
+    local wet=colors[mud]
+    local dry=rgb and packColor(rgb[1],rgb[2],rgb[3]) or T.nativeTint
+    local dark=wet and packColor(wet[1],wet[2],wet[3])
+    if dark==dry then dark=nil end
+    return dry,dark
 end
 
 function T:treadColors(k)
-    if not self.host then return self.remoteColors[k] end
+    if not self.host then return self.remoteColors[k],self.remoteMud[k] end
     local c=self.cells[k]
-    if c and c.kind=="wild" then return tint(self.world,c.soil) end
+    if c and c.kind=="wild" then return tints(self.world,c.soil,self:mudFor(c)) end
+end
+
+local function unpackColor(color)
+    return math.floor(color/1048576)/1023,math.floor(color/1024)%1024/1023,color%1024/1023
 end
 
 function T:treadColor(k,x,z,preview)
-    local color
+    local color,mudColor
     if preview then
         if not preview.color then
             local c=self.cells[k]
             local id=c and c.soil
+            local mud=c and self:mudFor(c) or self.world.mud
             if not id then
                 local rows=read(self,preview,1)
                 local row=rows and rows[1]
-                id=row and #row==2 and self.world.soils[row[1]] and row[1]
+                local layer=row and #row==2 and row[1]
+                if self.world.muds[layer] then mud=layer end
+                id=self.world.soils[layer] and layer
                     or (preview.opposite and self:oppositeSoil(nil,preview.opposite))
                     or self:remembered(preview.root,preview.i,preview.j)
             end
-            preview.color=tint(self.world,id)
+            preview.color,preview.mudColor=tints(self.world,id,mud)
         end
-        color=preview.color
+        color,mudColor=preview.color,preview.mudColor
     else
-        color=self:treadColors(k)
+        color,mudColor=self:treadColors(k)
     end
     if color==nil then return nil,nil,nil,0 end
-    if color==T.nativeTint then return nil,nil,nil,SOIL_BLEND end
-    return math.floor(color/1048576)/1023,math.floor(color/1024)%1024/1023,color%1024/1023,SOIL_BLEND
+    -- If both soil RGB sources are missing, use the native wheel color
+    -- at its original dry brightness. Scale it with moisture thereafter.
+    local r,g,b,native=0,0,0,nil
+    local factor=self.rgbFactor
+    if color==T.nativeTint then
+        native=factor/.75
+    else
+        r,g,b=unpackColor(color)
+    end
+    if mudColor and self.mudBlend>0 then
+        local mr,mg,mb=unpackColor(mudColor)
+        local f=self.mudBlend
+        r,g,b=r+(mr-r)*f,g+(mg-g)*f,b+(mb-b)*f
+        if native then native=native*(1-f) end
+    end
+    return r*factor,g*factor,b*factor,self.soilBlend,native
 end
 
 local function same(a,b,tolerance)
@@ -357,6 +434,19 @@ local function binary(rows)
     return true
 end
 
+-- A full byte weight already accounts for the entire sample. Verify all
+-- four corners. Normalized weights, mixed surfaces and edits use read().
+local function unchanged(self,c,texture)
+    if not texture or not getTerrainLayerAtWorldPos then return false end
+    local id=tonumber(texture:match("^(%d+):255$"))
+    if not id or not self.world.paintable[id] then return false end
+    for index=1,4 do
+        local x,y,z=position(self,c,index)
+        if getTerrainLayerAtWorldPos(self.world.root,id,x,y,z)~=255 then return false end
+    end
+    return true
+end
+
 local function apply(self,c,target,current)
     if same(target,current) then return current end
     if not binary(target) then return end
@@ -366,6 +456,8 @@ local function apply(self,c,target,current)
             setTerrainLayerAtWorldPos(self.world.root,row[1],x,y,z,255)
         end
     end
+    -- For a uniform brush, four full weights verify the entire write.
+    if unchanged(self,c,pack(target)) then return target end
     return read(self,c)
 end
 
@@ -383,19 +475,6 @@ end
 local function matchesHistory(w,c,current,encoded)
     return encoded==c.lastPaint or same(current,unpackSamples(w,c.lastPaint))
         or (c.unconfirmed~=nil and same(current,unpackSamples(w,c.unconfirmed),2))
-end
-
--- A full byte weight already accounts for the entire sample. Verify all
--- four corners. Normalized weights, mixed surfaces and edits use read().
-local function unchanged(self,c,texture)
-    if not texture or not getTerrainLayerAtWorldPos then return false end
-    local id=tonumber(texture:match("^(%d+):255$"))
-    if not id or not self.world.paintable[id] then return false end
-    for index=1,4 do
-        local x,y,z=position(self,c,index)
-        if getTerrainLayerAtWorldPos(self.world.root,id,x,y,z)~=255 then return false end
-    end
-    return true
 end
 
 function T:inspectTexture(c)
@@ -431,6 +510,7 @@ function T:capture(c,baseline)
     local shared=self:sharedPaint(c,true)
     if shared and c.softness~=T.plantsOnly then
         c.original,c.soil,c.softness=shared.original,shared.soil,shared.softness
+        self:setMud(c,shared.mud)
     end
 end
 
@@ -455,13 +535,14 @@ local function syncTile(self,c,before)
             local o=self.cells[T.id(x,z)]
             if o and o~=c and o.kind=="wild" and o.lastPaint==before then
                 o.lastPaint,o.original,o.soil=c.lastPaint,c.original,c.soil
+                self:setMud(o,c.mud)
             end
         end
     end
 end
 
 -- Stage IDs are retained for save compatibility. They never set brush strength.
-function T:paintCell(c,stage)
+function T:paintCell(c,stage,traffic,drying)
     if not self.host then return false end
     if c.legacyPaint then return stage<=c.paint end
     if c.retryPaint and self.tick<c.retryPaint then return nil end
@@ -469,41 +550,58 @@ function T:paintCell(c,stage)
     if stage>0 and (not c.soil or not c.original) then return nil end
     local held=(c.cover or 0)>self.months+1e-6
     local shared=self:sharedPaint(c,true)
-    if stage==0 and (held or shared or (c.lastPaint==c.original and not c.unconfirmed)) then
+    if stage==0 and (held or shared or (c.lastPaint==c.original and not c.unconfirmed and not c.mud)) then
         return self:inspectTexture(c)
     end
     if c.softness==T.plantsOnly or not paintable(self,c) then
-        if stage>0 and c.paint==0 then return nil end
+        if stage>0 and c.paint==0 and not drying then return nil end
         return false
     end
     if not setTerrainLayerAtWorldPos then return pending(self,c) end
-    local current,reason=read(self,c)
-    if not current then return pending(self,c,reason) end
-    local before=pack(current)
-    if not matchesHistory(w,c,current,before) then return false end
+    local before=c.lastPaint
+    local current,reason
+    if unchanged(self,c,before) then
+        current=unpackSamples(w,before)
+    else
+        current,reason=read(self,c)
+        if not current then return pending(self,c,reason) end
+        before=pack(current)
+        if not matchesHistory(w,c,current,before) then return false end
+    end
     local original=unpackSamples(w,c.original)
     if not original or not binary(original) then return pending(self,c,"Unsupported saved surface") end
     if shared and shared.soil then c.soil=shared.soil end
-    local target=stage>0 and unpackSamples(w,c.soil..":255") or original
+    local mud
+    if stage>0 and not drying then
+        mud=c.mud or (shared and shared.mud)
+        if traffic and self.wet then mud=mud or self:mudFor(c) end
+    end
+    local layer=mud or c.soil
+    local target=stage>0 and unpackSamples(w,layer..":255") or original
     if not target then return pending(self,c,"Invalid soil layer") end
     local result=apply(self,c,target,current)
     if not result then
         c.unconfirmed=pack(target)
+        if mud then self:setMud(c,mud) end
         return pending(self,c,"No readback after paint")
     end
     c.lastPaint=pack(result)
     local changed=before~=c.lastPaint or c.unconfirmed
     c.unconfirmed=nil
+    local verified=same(result,target)
+    local previous=c.mud
+    if verified then self:setMud(c,mud) end
+    if changed or previous~=c.mud then syncTile(self,c,before) end
     if changed then
-        syncTile(self,c,before)
         self:emit({kind=3,i=c.i,j=c.j,texture=c.lastPaint})
     end
-    if not same(result,target) then
+    if not verified then
         return pending(self,c,"Requested "..pack(target)..", read "..c.lastPaint)
     end
-    if stage>0 and changed and not w.paintConfirmed then
-        print(string.format("[DTD] Verified dirt layer %d. Before %s, after %s",c.soil,before,c.lastPaint))
-        w.paintConfirmed=true
+    local material=mud and "mud" or "dirt"
+    if stage>0 and changed and not w[material.."Confirmed"] then
+        print(string.format("[DTD] Verified %s layer %d. Before %s, after %s",material,layer,before,c.lastPaint))
+        w[material.."Confirmed"]=true
     end
     c.retryPaint=nil
     return true
