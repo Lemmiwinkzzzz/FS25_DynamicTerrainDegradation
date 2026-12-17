@@ -259,6 +259,7 @@ end
 -- A uniform cell needs one packed Int32. A missing map color uses the
 -- native wheel RGB (-1). A field without a soil selection keeps blend zero.
 local SOIL_BLEND=.20
+local SOIL_RGB_FACTOR=.75
 T.nativeTint=-1
 local function channel(value)
     return math.min(1023,math.floor(value*1023+.5))
@@ -300,7 +301,9 @@ local function tint(w,id)
     local colors=w.colors or {}
     local rgb=colors[id] or colors[w.dirt]
     if not rgb then return T.nativeTint end
-    return packColor(rgb[1],rgb[2],rgb[3])
+    -- Apply once before packing the preview or host color. Guests use
+    -- the received value directly. Leave the map palette untouched.
+    return packColor(rgb[1]*SOIL_RGB_FACTOR,rgb[2]*SOIL_RGB_FACTOR,rgb[3]*SOIL_RGB_FACTOR)
 end
 
 function T:treadColors(k)

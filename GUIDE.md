@@ -7,13 +7,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.16 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.2.0.17 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before upgrading.** Versions 0.2.0.15 and 0.2.0.16 use the same wear history format (8). To return to an older build, restore the backup. Keep only one copy of the mod in the mods folder.
+**Back up the save before upgrading.** Versions 0.2.0.15 through 0.2.0.17 use the same wear history format (8). To return to an older build, restore the backup. Keep only one copy of the mod in the mods folder.
 
 The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
@@ -77,7 +77,7 @@ This change applies to wild grass, meadow and registered decorative plants on th
 
 From the first pass on eligible ground outside fields, new tire marks use **80% terrain color and 20% soil color**. The mod multiplies the FS25 opacity by the factor above and limits it to 100%. A mark that FS25 suppresses stays invisible.
 
-The selected soil supplies the 20% tint from its map color attribute. If the color is missing, the mod uses the map dirt color. If that is also missing, the FS25 wheel color supplies the tint. A map color attribute can differ from the visible texture.
+The mod multiplies the red, green and blue values of the selected soil by 0.75 before the blend. Only the 20% soil contribution changes. The ground texture stays the same. If the soil has no color data, the mod applies the same multiplier to the map dirt color. If neither color is available, the mod uses the original FS25 wheel color without the multiplier.
 
 These percentages control the color of new impressions. Existing marks may still be visible. Check changes to old marks in the game.
 
@@ -88,10 +88,10 @@ Repeated traffic reduces the visual depth of new impressions. The table shows th
 | 1 | 0.045 |
 | 2 | 0.043 |
 | 3 | 0.040 |
-| 4 | 0.035 |
-| 10 | 0.028 |
-| 15 | 0.020 |
-| 20 and later | 0.012 |
+| 4 | 0.037 |
+| 10 | 0.032 |
+| 15 | 0.026 |
+| 20 and later | 0.020 |
 
 Each PC uses the map palette for the first impression. Before the host update arrives, a guest can briefly see the local preview color. The host sends the pass count, original softness and selected color. The host saves the soil layer and uses its color again after a reload.
 
@@ -167,4 +167,4 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.16`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.2.0.17`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.

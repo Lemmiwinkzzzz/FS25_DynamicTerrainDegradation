@@ -1120,7 +1120,7 @@ do
     check(matches(tractor,.25,.2,.045) and matches(viewer,.25,.2,.045)
         and not t.cells[0] and not visitor.t.marks[0] and #visitor.t.order==0,
         "first render on both peers uses terrain without simulating traffic")
-    local targets={.045,.043,.040,.035,[10]=.028,[15]=.020,[20]=.012}
+    local targets={.045,.043,.040,.037,[7]=.0345,[10]=.032,[13]=.0284,[15]=.026,[18]=.0224,[20]=.020}
     local lastDepth=1
     for n=1,25 do
         travel(sim,tractor,1,true)
@@ -1128,7 +1128,7 @@ do
         assert(n>20 or depth<lastDepth)
         lastDepth=depth
         if targets[n] then assert(near(depth,targets[n])) end
-        if n>20 then assert(near(depth,.012)) end
+        if n>20 then assert(near(depth,.020)) end
         assert(t.marks[0]==math.min(20,n) and visitor.t.marks[0]==t.marks[0])
         assert(sim.land(0,0)[2][1]==(n<4 and 5 or 0))
         assert(sim.land(0,0).paint==(n<10 and 0 or 255))
@@ -1147,7 +1147,7 @@ do
         end
     end
     local physics=tractor.wheel.physics
-    check(physics.getGroundAttributes==native and matches(tractor,.25,.2,.012),
+    check(physics.getGroundAttributes==native and matches(tractor,.25,.2,.020),
         "rendering leaves the wheel unchanged and never compounds tint")
     local red,_,_,d,_,a,blend=sample(tractor,false)
     check(red==.8 and d==.01 and a==.25 and blend==.65,"disabled tracks use original inputs")
@@ -1155,14 +1155,14 @@ do
     check(matches(tractor,.25,.65,.01),"airborne wheel has no enhanced tread")
     physics.contact=1
     physics.getGroundAttributes=function() return .8,.5,.2,.09,7,.95,.65 end
-    check(matches(tractor,.95,.2,.012),"depth follows compaction even when native depth is high")
+    check(matches(tractor,.95,.2,.020),"depth follows compaction even when native depth is high")
     for _,alpha in ipairs({0,.01,.5,.99,1}) do
         physics.getGroundAttributes=function() return .8,.5,.2,.1,7,alpha,1 end
-        check(matches(tractor,alpha,.2,.012),"native opacity passes through unchanged at "..alpha)
+        check(matches(tractor,alpha,.2,.020),"native opacity passes through unchanged at "..alpha)
     end
     for _,colorBlend in ipairs({0,.1,.4,.75,1}) do
         physics.getGroundAttributes=function() return .8,.5,.2,.01,7,.25,colorBlend end
-        check(matches(tractor,.25,.2,.012),"80% terrain color with native blend "..colorBlend)
+        check(matches(tractor,.25,.2,.020),"80% terrain color with native blend "..colorBlend)
     end
     physics.getGroundAttributes=native
     tractor.wheel.repr.x=.75
@@ -1184,7 +1184,7 @@ do
     check(matches(tractor,.25,.65,.01),"preview expires after a surface change in the same cell")
     tractor.vehicle.lastSpeedReal,viewer.vehicle.lastSpeedReal=0,0
     tractor.wheel.repr.x=.25
-    for month,expected in ipairs({{.25,.2,.020},{.25,.2,.028},{.25,.65,.01},{.25,.65,.01}}) do
+    for month,expected in ipairs({{.25,.2,.026},{.25,.2,.032},{.25,.65,.01},{.25,.65,.01}}) do
         t.months=month; t:maintenance(); t:network(100)
         check(matches(tractor,table.unpack(expected)) and matches(viewer,table.unpack(expected)),
             "rendering follows recovery on both peers in month "..month)
@@ -1267,11 +1267,11 @@ do
         return math.abs(cr-r)<.0005 and math.abs(cg-g)<.0005 and math.abs(cb-b)<.0005 and mix==blend and alpha==.1
     end
     local function correct(w)
-        return sample(w,-.375,-.375,.2,.1,.05,.2) and sample(w,-.125,-.125,.2,.1,.05,.2)
+        return sample(w,-.375,-.375,.15,.075,.0375,.2) and sample(w,-.125,-.125,.15,.075,.0375,.2)
     end
     a.vehicle.lastSpeedReal,b.vehicle.lastSpeedReal=.01,.01
     check(correct(a) and correct(b) and not t.cells[key] and not visitor.t.marks[key],
-        "first render before host sampling uses the selected soil without recording wear")
+        "first render on painted dirt uses 75% of the selected RGB before recording wear")
     a.vehicle.lastSpeedReal,b.vehicle.lastSpeedReal=0,0
     local last=0
     for _,n in ipairs({1,2,3,4,9,10,15,20}) do
@@ -1280,6 +1280,9 @@ do
         check(correct(a) and correct(b),"host and guest use local wear colors on both tire samples on pass "..n)
         if n==9 then check(sim.env.writes==0,"early tire colors require no dirt stroke") end
     end
+    check(t.world.colors[3][1]==.2 and t.world.colors[3][2]==.1 and t.world.colors[3][3]==.05
+        and sim.land(-1,-1).layers[1][3]==255 and sim.env.writes==0,
+        "tread darkening leaves the original soil palette and painted dirt intact")
     check(sim.env.sceneReads==1 and sim.env.sceneClosed and visitor.env.sceneReads==1 and visitor.env.sceneClosed,
         "host and guest each read the preview palette once")
     local late=machine(false,{})
@@ -1297,7 +1300,7 @@ do
         "restoration clears the tread color on both peers")
     local ground=sim.land(0,0)
     travel(sim,worker(sim,0,0,false),4,false)
-    check(type(visitor.t.remoteColors[0])=="number" and sample(b,.125,.125,.6,.2,.1,.2),
+    check(type(visitor.t.remoteColors[0])=="number" and sample(b,.125,.125,.45,.15,.075,.2),
         "uniform cell sends a single map dirt color")
     ground.layers[1]={[3]=255}
     t:advance(2500); t:maintenance();t:network(100)
@@ -1308,13 +1311,13 @@ do
     partial.land(-1,-1).layers=clone(original)
     travel(partial,worker(partial,-1,-1,false),10,false)
     local v=view(partial)
-    check(sample(v,-.375,-.375,.6,.2,.1,.2) and sample(v,-.125,-.375,.6,.2,.1,.2),
-        "missing local RGB assigns the full tint to map dirt")
+    check(sample(v,-.375,-.375,.45,.15,.075,.2) and sample(v,-.125,-.375,.45,.15,.075,.2),
+        "missing local RGB uses the same 75% multiplier on map dirt")
     local blind=machine(false,{})
     local blindPeer={getIsServer=client.getIsServer,sendEvent=connect(blind)}
     stream(partial.env)
     partial.env.DTDJoinEvent.emptyNew():run(blindPeer); partial.t:network(100)
-    check(sample(view(blind),-.375,-.375,.6,.2,.1,.2),
+    check(sample(view(blind),-.375,-.375,.45,.15,.075,.2),
         "host sends map fallback even when a guest cannot read the palette")
     local black=clone(terrain)
     black.scene[4][2]="0 0 0 1 1 6"
@@ -1373,7 +1376,7 @@ do
         local alpha=.5*(1+(rate-1)*.1)
         check(a(.045*rate,alpha,.2) and b(.045*rate,alpha,.2) and not sim.t.cells[0],"first preview"..msg)
         check(a(.045*rate,0,.2,0) and b(.045*rate,math.min(1,alpha*2),.2,1),"opacity limits"..msg)
-        local depths={[1]=.045,[2]=.043,[3]=.040,[4]=.035,[light]=.028,[medium]=.020,[maximum]=.012}
+        local depths={[1]=.045,[2]=.043,[3]=.040,[4]=.037,[light]=.032,[medium]=.026,[maximum]=.020}
         for n=1,maximum+1 do
             sim.t:pass(0,0,{},false)
             sim.t:network(100)
@@ -1400,7 +1403,7 @@ do
         connect(reload,late)
         local t=reload.t
         check(t.cells[0].n==maximum+1 and late.t.remoteSoftness[0]==s
-            and late.land(0,0)[5][1]==0 and view(late)(.012*rate,alpha,.2),"late join after load"..msg)
+            and late.land(0,0)[5][1]==0 and view(late)(.020*rate,alpha,.2),"late join after load"..msg)
         for month,n in ipairs({medium,light,4,0}) do
             t.months=month
             t:maintenance()

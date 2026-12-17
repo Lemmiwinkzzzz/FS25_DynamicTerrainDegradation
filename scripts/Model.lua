@@ -1,12 +1,12 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.2.0.16"}
+DTD = {version = "0.2.0.17"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
-    {passes=4,  paint=0,   depth=.035},
-    {passes=10, paint=32,  depth=.028},
-    {passes=15, paint=72,  depth=.020},
-    {passes=20, paint=112, depth=.012}
+    {passes=4,  paint=0,   depth=.037},
+    {passes=10, paint=32,  depth=.032},
+    {passes=15, paint=72,  depth=.026},
+    {passes=20, paint=112, depth=.020}
 }
 T.light,T.medium,T.heavy=stages[2].paint,stages[3].paint,stages[4].paint
 local WEAR_PASSES=stages[1].passes
