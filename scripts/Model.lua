@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.3.0.0"}
+DTD = {version = "0.3.0.1"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -56,6 +56,7 @@ function T.finite(n)
 end
 
 function T:reset()
+    self:resetWearTracks()
     self.cells,self.order,self.marks = {},{},{}
     self.palette,self.remoteColors,self.remoteSoftness=nil,{},{}
     self.remoteMud,self.muddy,self.dryCursor={},{},1
@@ -111,6 +112,7 @@ function T:mark(c,passes)
 end
 
 function T:retire(c)
+    self:trimWear(c,0)
     self:mark(c,0)
     if c.mud then self:setMud(c,nil) end
     local tail = self.order[#self.order]
@@ -219,13 +221,16 @@ function T:pass(i,j,vehicle,allowCrop,opposite)
     self:mark(c,wear)
     local level=math.max(c.paint,T.stage(wear,c.softness))
     local covered=(c.cover or 0)>self.months+1e-6
+    local raised
     local wetRoad=self:needsMud(c) and (level>0 or covered or self:sharedPaint(c,true))
     if not c.legacyPaint and (level>c.paint or wetRoad) then
         local applied=self:paintCell(c,math.max(level,T.light),true)
-        if applied then c.paint=level
+        if applied then
+            if level>c.paint then raised=level end
+            c.paint=level
         elseif applied==false then self:forgetEdit(c); return end
     end
-    if c.n>=WEAR_PASSES then return c end
+    if c.n>=WEAR_PASSES then return c,raised end
 end
 
 -- Older saves can have a different pass count for the same paint strength.
@@ -264,6 +269,10 @@ end
 function T:eraseTracks(i,j)
     local k=T.id(i,j)
     self.marks[k],self.remoteColors[k],self.remoteSoftness[k],self.remoteMud[k]=nil,nil,nil,nil
+    self:clearImpressions(i,j)
+end
+
+function T:clearImpressions(i,j)
     if self:ground(i,j)~=-1 then return end
     local x,z=i*.5,j*.5
     local erase=FSDensityMapUtil.eraseTireTrack
@@ -275,6 +284,7 @@ end
 
 local function clearRecoveredTracks(self,c)
     if c.kind~="wild" or not self.marks[T.id(c.i,c.j)] then return end
+    self:trimWear(c,0)
     self:eraseTracks(c.i,c.j)
     self:emit({kind=0,i=c.i,j=c.j,recovered=c})
 end
@@ -308,6 +318,7 @@ function T:recover(c)
                 return
             end
             c.paint,c.n,c.bonus=target.paint,T.profile(c.softness).passes[index],nil
+            self:trimWear(c,target.paint)
             c.months=c.months+elapsed
             if target.paint==0 then
                 clearRecoveredTracks(self,c)

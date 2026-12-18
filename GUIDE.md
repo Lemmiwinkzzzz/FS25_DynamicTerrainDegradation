@@ -7,13 +7,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.0 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.1 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before upgrading.** Version 0.3.0.0 reads earlier wear records, including format 8 from 0.2.0.17. It writes format 9 to store wet wear and temporary mud. Older builds cannot read this format. To return to an older build, restore the backup. Keep only one copy of the mod in the mods folder.
+**Back up the save before upgrading.** Version 0.3.0.1 keeps the format 9 terrain records from 0.3.0.0. The host adds optional Wear Track data to the same file. Existing paths keep their wear levels. An old save has no wheel paths for past crossings. New records start when traffic reaches a new dirt stage. Saving in 0.3.0.0 discards these records. Restore the backup before you return to an earlier version. Keep only one copy of the mod in the mods folder.
 
 The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
@@ -95,7 +95,7 @@ These changes apply to eligible ground outside fields. The mod does not set tire
 
 ### Tire marks
 
-From the first pass, the mod adjusts the color and visual depth of new impressions. Wetness does not change the opacity multiplier. The mod applies the original softness factor to FS25 opacity and limits the result to 100%. A mark that FS25 suppresses stays invisible.
+From the first pass, the mod adjusts the color and visual depth of new impressions. Wetness does not change the opacity multiplier. The mod applies the original softness factor to FS25 opacity and limits the result to 100%. These rules apply to fresh marks that FS25 draws.
 
 The tint starts with the selected soil color. Above 0.50 wetness it shifts toward the map mud color if available. The RGB factor in the table darkens only this tint. The terrain portion retains the game color. If the soil has no RGB values, the mod uses the map dirt color. If both are missing, the mod uses the original wheel color at dry brightness and scales it down as wetness increases.
 
@@ -114,6 +114,22 @@ Repeated traffic reduces the visual depth of new marks. The table below gives th
 | 20 and later | 0.020 |
 
 Each PC uses the map palette for the first impression. Before the host update arrives, a guest can briefly see the local preview color. The host sends the tread stage, original softness and available soil and mud colors. A change of wetness requires only one weather update for the map. The host saves the soil layer and uses its color again after a reload.
+
+### Wear Tracks and Fleeting Tracks
+
+**Wear Tracks** preserve the actual tire paths on worn ground outside fields. The host records eligible player and AI wheels. Each new dirt stage can add one pair.
+
+| Dirt stage | Crossing saved | Maximum pairs on that section |
+| --- | --- | --- |
+| Light | The crossing that first exposes dirt | 1 |
+| Medium | The crossing that fills the center | 2 |
+| Heavy | The crossing that widens the road | 3 |
+
+The host saves the tread pattern, width, direction and path of each tire. Identical passes can overlap. If one tire advances first, its partner can record a line on eligible ground during the same update. The partner must have ground contact. A tire without a usable pattern leaves no saved line. Filling the road between the tires adds no artificial tread.
+
+Each PC draws saved lines near the camera after loading the farm, joining a game or returning to a road. A reduction in wear removes the newest stage first. A new ground texture resets the records for the edited area. On a heavy path, three idle months normally remove all three pairs.
+
+**Fleeting Tracks** are the ordinary FS25 tire marks. This build leaves their creation and save behavior unchanged. Both kinds of marks share the FS25 display limit. Busy traffic can displace a visible mark. Returning to a road can also darken a mark that FS25 still displays. The saved path remains available until recovery or a ground edit.
 
 ### Landscaping
 
@@ -168,14 +184,17 @@ On unchanged ground, the mod checks the recorded material at four points. A diff
 
 - The host samples tire positions on vehicles and attached equipment. Each sample covers half-metre cells. When control changes, the host starts a new path segment.
 - The host checks the surface and field boundary before making a change. It records the plant layer, original state and changed pixel count for each recoverable patch. New crops, altered field ground or incompatible layer layouts can cancel restoration. Mixed pixels and uncertain edges are intentionally skipped.
-- On joining, a guest receives tread counts, current ground textures and still-valid vegetation changes in batches. The host sends live changes to vegetation, paint, recovery and tread counts. Clients cannot submit map edits.
+- On joining, a guest receives saved tire paths, tread counts, current ground textures and still-valid vegetation changes in batches. The host sends live changes to vegetation, paint, recovery and tread counts. Clients cannot submit map edits.
 - The host saves wear and recovery to `savegameN/modSettings/DynamicTerrainDegradation.xml`. An unknown save format or a different terrain layer list pauses edits to protect the save.
 - The grid, wheel sampling and gradual recovery produce a distinct path shape. Maps need registered vegetation, terrain attributes and a dirt layer for every effect.
 - Automated tests simulate a host and guests. Live sessions with multiple players, different maps and long-running saves still need field testing. See [the checklist](TESTING.md).
 
+The replay system checks 16 m squares around the camera. It starts drawing when the center of a square is within 64 m. A visit ends beyond 88 m. Each update can submit up to 40 points. Replay uses the current surface height and moisture. If a wheel has no positive opacity sample, the saved line uses 0.35 before the softness adjustment. If there is no soil color during replay, it uses the terrain color. A stage change can also clear other visible tire marks inside that half-metre square.
+
 ### GIANTS references
 
 - [Wheels](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=78&class=826) shows how FS25 reads ground wetness.
+- [WheelEffects](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=93&class=907) shows how FS25 loads the tire pattern and registers the tire node.
 - [TireTracks](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=78&class=811) shows how the wheel supplies the renderer with the ground attributes.
 - [addTrackPoint](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=engine&category=31&function=858) defines the terrain blend, color, alpha and bumpiness inputs. The mod selects the factors and thresholds above.
 
@@ -193,4 +212,4 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.0`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.1`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.

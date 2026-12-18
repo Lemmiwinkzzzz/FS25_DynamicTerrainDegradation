@@ -2324,4 +2324,234 @@ tracker.months=4
 for _=1,250 do tracker:maintenance() end
 check(#tracker.order==0 and next(tracker.cells)==nil,"incremental recovery drains 1,000 cells")
 check(#traffic.env.erased==1000,"incremental recovery clears each worn square once")
+
+-- Wear Tracks. These nodes model two actual tires, including a lateral tire
+-- offset and an inverted right tread. The host requires no graphics system.
+do
+    local file="savegame1/modSettings/DynamicTerrainDegradation.xml"
+    local function rig(m,ai)
+        local wheels={m.vehicle(true,-.75,0),m.vehicle(true,1.25,0)}
+        local vehicle=wheels[1].vehicle
+        vehicle.spec_wheels={wheels={}}
+        vehicle.movingDirection=1
+        vehicle.isClient=not ai
+        vehicle.getIsAIActive=function() return ai end
+        m.env.localDirectionToWorld=function(n,x,y,z) return x,y,z end
+        for side,wd in ipairs(wheels) do
+            wd.vehicle=vehicle
+            local wheel=wd.wheel
+            wheel.vehicle=vehicle
+            vehicle.spec_wheels.wheels[side]=wheel
+            wheel.effects={hasTireTracks=true,tireTrackAtlasIndex=0}
+            wheel.driveNodeDirectionNode=wheel.repr
+            wheel.isLeft=side==1
+            wheel.physics.width=.4
+            wheel.physics.radius=.6
+            wheel.physics.trackAlpha=.45
+            wheel.link={}
+            wheel.visualWheels={{getTireNode=function() return wheel.link end,
+                getIsTireInverted=function() return side==2 end}}
+        end
+        return function(z,shift)
+            for i,w in ipairs(wheels) do
+                local node=w.wheel.repr
+                node.x,node.z=-.75+(i-1)*2+(shift or 0),z
+                w.wheel.link.x,w.wheel.link.z=node.x+.08,z
+            end
+            for _,w in ipairs(wheels) do m.drive(w,16,true) end
+            m.t:finishWear()
+            m.t:advance(16)
+        end,wheels,vehicle
+    end
+    local function record(m,ai,limit)
+        local move,wheels,v=rig(m,ai)
+        for pass=1,limit do
+            m.t:advance(6100)
+            for _,w in ipairs(wheels) do
+                w.wheel.effects.tireTrackAtlasIndex=pass<15 and 0 or pass<20 and 1 or 2
+                w.destructionNodes[1].width=pass<15 and .4 or pass<20 and .45 or .5
+            end
+            v.movingDirection=pass==15 and -1 or 1
+            for j=0,23 do move(.1+j*.25,.08*math.sin(j*.3)) end
+        end
+        m.t:advance(300)
+        m.t:finishWear()
+    end
+    local function dump(t)
+        local lines={}
+        for _,e in pairs(t.traces.cells) do
+            local raw=t:packWear(e.i,e.j)
+            if raw~="" then lines[#lines+1]=table.concat({e.i,e.j,raw},"/") end
+        end
+        table.sort(lines)
+        return table.concat(lines,";")
+    end
+    local function camera(m,x)
+        local system={points={},handles={},next=0,cuts=0}
+        function system:createTrack(w,atlas)
+            self.next=self.next+1
+            self.handles[self.next]={w,atlas}
+            return self.next
+        end
+        function system:destroyTrack(h) assert(self.handles[h]); self.handles[h]=nil end
+        function system:addTrackPoint(id,x,y,z,ux,uy,uz,r,g,b,a,depth,direction,terrain,blend)
+            assert(self.handles[id] and terrain and y==0 and uy>0 and a>0 and a<=1 and depth>0)
+            assert(blend>=0 and blend<=1 and math.abs(direction)==1)
+            self.points[#self.points+1]={x=x,z=z,id=id,atlas=self.handles[id][2],sign=direction}
+        end
+        function system:cutTrack(h) assert(self.handles[h]);self.cuts=self.cuts+1 end
+        m.env.g_currentMission.tireTrackSystem=system
+        local cam={x=x,z=0}
+        m.env.getCamera=function()return cam end
+        local function replay(to)
+            cam.x=to
+            for i=1,30 do
+                local old=#system.points
+                m.t:replayWear(50)
+                assert(not m.t.traces.failed and #system.points-old<=40)
+            end
+            return #system.points
+        end
+        return system,replay
+    end
+    local function wire(src,dest)
+        stream(src.env);stream(dest.env)
+        local c={getIsServer=client.getIsServer}
+        function c:sendEvent(event)
+            local s={}
+            event:writeStream(s,self)
+            dest.env.DTDFrameEvent.emptyNew():readStream(s,server)
+            assert(#s==0)
+        end
+        src.env.g_server.broadcastEvent=function(_,event)c:sendEvent(event)end
+        src.env.DTDJoinEvent.emptyNew():run(c)
+        return function()
+            for _=1,500 do
+                src.t:network(60)
+                if not src.t.net.peers[c].keys and #src.t.net.out==0 then return end
+            end
+            error("Wear Track sync did not drain")
+        end
+    end
+
+    local saved={}
+    local m=machine(true,saved)
+    local watcher=machine(false,{})
+    local drain=wire(m,watcher)
+    local system,replay=camera(m,0)
+    replay(0)
+    record(m,false,21)
+    local t=m.t
+    local e=t.traces.cells[t.id(-2,1)]
+    local left,right=e.lines,t.traces.cells[t.id(2,1)].lines
+    check(left[32].atlas==0 and left[72].atlas==1 and left[112].atlas==2
+        and left[32].width==400 and left[72].width==450 and left[112].width==500,
+        "three original patterns and widths retained after more traffic")
+    check(left[32].sign==1 and right[32].sign==-1 and left[72].sign==-1 and right[72].sign==1,
+        "inversion and reverse travel preserved")
+    check(left[32][1]==math.floor((-.75+.08+.08*math.sin(.3))*1000+.5)
+        and left[32][1]~=left[32][3],"curve uses the offset tire link")
+    check(not t.traces.cells[t.id(0,1)],"road fill creates no Wear Tracks")
+    check(replay(0)==0,"no immediate replay on top of the live marks")
+    drain()
+    check(dump(watcher.t)==dump(t),"guest receives complete live Wear Tracks")
+    local off=machine(true,{})
+    record(off,true,21)
+    check(dump(off.t)==dump(t),"AI without a renderer records the same real paths")
+    local sight=machine(false,{})
+    local sync=wire(m,sight)
+    sync()
+    check(dump(sight.t)==dump(t),"late join receives three complete paths")
+    local gs,guestReplay=camera(sight,200)
+    check(guestReplay(200)==0 and guestReplay(0)>0,"late guest draws saved paths only nearby")
+    local total=replay(200)
+    check(total==0 and replay(0)>0,"returning to the road restores paths")
+    total=#system.points
+    check(replay(0)==total and system.next==3 and system.cuts>=6,
+        "native handles reused and stationary camera adds no duplicate layers")
+    local sig=dump(t)
+    check(t:save() and saved[file]["trails#trackFormat"]==1,"store optional Wear Tracks with the farm")
+    local re=machine(true,saved)
+    check(re.t.active and dump(re.t)==sig,"all track coordinates survive reload")
+    local sim,render=camera(re,0)
+    check(render(0)>0,"reloaded farm restores treads at the camera")
+    local older=clone(saved)
+    older[file]["trails#trackFormat"]=nil
+    local old=machine(true,older)
+    check(old.t.active and #old.t.order==#t.order and dump(old.t)=="","old wear records create no invented treads")
+    local broken=clone(saved)
+    for k in pairs(broken[file]) do
+        if k:find("#wearTracks",1,true) then broken[file][k]="32 7 -50";break end
+    end
+    local safe=machine(true,broken)
+    check(safe.t.active and dump(safe.t)~=sig and #safe.t.order==#t.order,
+        "malformed track skipped without losing terrain")
+    for month=1,3 do
+        t.months=month
+        for _=1,50 do t:maintenance() end
+        sync()
+        local entry=t.traces.cells[t.id(-2,1)]
+        local num=0
+        if entry then for _ in pairs(entry.lines) do num=num+1 end end
+        check(num==3-month and dump(t)==dump(sight.t),"guest and host reverse Wear Tracks at month "..month)
+    end
+    check(not next(t.traces.cells) and not next(t.traces.buckets),"empty track index after recovery")
+    re.t:deleteMap()
+    check(not next(sim.handles),"release only owned track handles on map close")
+
+    local mixed={}
+    local part=machine(true,mixed)
+    local move,wheels=rig(part,true)
+    for n=1,9 do part.t:pass(-2,0,{},false) end
+    move(.1);move(.35)
+    local other=part.t.traces.cells[part.t.id(2,0)]
+    check(other and other.lines[32].anchor==part.t.id(-2,0) and part.t.cells[part.t.id(2,0)].n==1,
+        "one wheel reaches light wear and preserves both real lines without adding wear")
+    assert(part.t:save())
+    local restore=machine(true,mixed)
+    check(dump(restore.t)==dump(part.t),"cross-wheel links reload")
+    restore.t:forgetEdit(restore.t.cells[part.t.id(-2,0)])
+    check(not next(restore.t.traces.cells) and not next(restore.t.traces.links),
+        "forget both linked records when the source is repainted")
+    local tiny=machine(true,{})
+    local step,pair=rig(tiny,true)
+    for i=1,9 do tiny.t:pass(2,0,{},false) end
+    step(.09);step(.13);step(.21)
+    local last=tiny.t.traces.cells[tiny.t.id(-2,0)].lines[32]
+    check(#last==4 and last[4]==210 and tiny.t.cells[tiny.t.id(2,0)].n==10,
+        "second wheel can trigger the pair and a short stop preserves the final point")
+    step(.36)
+    check(#last==4 and last[4]==360,"full motion replaces the provisional endpoint")
+    pair[1].wheel.physics.contact=0
+    step(.40)
+    pair[1].wheel.physics.contact=1
+    step(.44)
+    check(#last==4 and last[4]==360,"a lifted tire breaks the captured line")
+    local offscreen=machine(true,{})
+    record(offscreen,true,10)
+    local unavailable,tryDraw=camera(offscreen,0)
+    unavailable.createTrack=function() return nil end
+    check(tryDraw(0)==0 and next(offscreen.t.traces.cells),"unavailable track slot keeps the saved paths")
+    unavailable.createTrack=function() error("renderer offline") end
+    for i=1,30 do offscreen.t:replayWear(50) end
+    check(offscreen.t.traces.failed and offscreen.t.active and offscreen.t:save(),
+        "local renderer failure keeps the wear simulation and saving active")
+    local fresh=machine(true,{})
+    local shift=rig(fresh,true)
+    fresh.t:setWetness(1000)
+    for i=1,6 do fresh.t:pass(-2,0,{},false);fresh.t:pass(2,0,{},false) end
+    shift(.1);shift(.35)
+    check(not next(fresh.t.traces.cells),"rain alone cannot add a stage")
+    fresh.t:advance(6100)
+    shift(.1);shift(.35)
+    check(next(fresh.t.traces.cells) and fresh.t.cells[fresh.t.id(-2,0)].n==8 and fresh.t.cells[fresh.t.id(-2,0)].paint==32,
+        "the actual wet paint transition also records the tread")
+    local skip=machine(true,{})
+    local advance,both=rig(skip,true)
+    both[1].wheel.effects.hasTireTracks=false
+    both[2].wheel.effects.tireTrackAtlasIndex=nil
+    for n=1,10 do skip.t:advance(6100);advance(.1);advance(.35) end
+    check(skip.t.cells[skip.t.id(-2,0)].paint==32 and not next(skip.t.traces.cells),
+        "missing or disabled tread never creates a generic substitute")
+end
 print(count.." checks passed, "..frames.." serialized event frames")

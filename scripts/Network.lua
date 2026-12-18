@@ -126,6 +126,12 @@ function DTDFrameEvent:writeStream(s,connection)
             streamWriteString(s,v.texture)
         elseif v.kind==1 then
             streamWriteUIntN(s,v.value,8)
+            streamWriteBool(s,v.tracks==true)
+            if v.tracks then
+                streamWriteBool(s,v.initial==true)
+                streamWriteBool(s,v.redraw==true)
+                streamWriteString(s,T:packWear(v.i,v.j))
+            end
             if v.value>0 then
                 streamWriteUIntN(s,v.softness or T.neutral,10)
                 local colors,mud=T:treadColors(T.id(v.i,v.j))
@@ -171,6 +177,11 @@ function DTDFrameEvent:readStream(s,connection)
             v.texture=streamReadString(s)
         elseif v.kind==1 then
             v.value=streamReadUIntN(s,8)
+            if streamReadBool(s) then
+                v.initial=streamReadBool(s)
+                v.redraw=streamReadBool(s)
+                v.tracks=streamReadString(s)
+            end
             if v.value>0 then
                 v.softness=streamReadUIntN(s,10)
                 local mode=streamReadUIntN(s,2)
@@ -197,12 +208,18 @@ function DTDFrameEvent:run(connection)
     for _,v in ipairs(self.items) do
         if v.kind==0 then
             -- Live recovery only. Never replay an erase in a join snapshot.
+            if T.traces.cells[T.id(v.i,v.j)] then T:readWear(v.i,v.j,"") end
             T:eraseTracks(v.i,v.j)
         elseif v.kind==1 then
             local k=T.id(v.i,v.j)
             T.marks[k]=v.value>0 and v.value or nil
             T.remoteColors[k],T.remoteMud[k]=v.colors,v.mud
             T.remoteSoftness[k]=v.softness
+            if v.value==0 and T.traces.cells[k] then
+                T:readWear(v.i,v.j,"",false,v.redraw)
+            elseif type(v.tracks)=="string" then
+                T:readWear(v.i,v.j,v.tracks,not v.initial,v.redraw)
+            end
         elseif v.kind==2 then
             if T:ground(v.i,v.j)==v.ground then T:transition(v,v.patch,v.reverse) end
         elseif v.kind==3 then
@@ -256,7 +273,8 @@ local function snapshot(self,connection,peer,budget)
                 if not resume then
                     local count=self.marks[k]
                     if count then
-                        batch[#batch+1]={kind=1,i=c.i,j=c.j,value=count,softness=c.softness}
+                        batch[#batch+1]={kind=1,i=c.i,j=c.j,value=count,softness=c.softness,
+                                tracks=self.traces.cells[k]~=nil,initial=true}
                     end
                     if c.lastPaint~=c.original then
                         local texture=self:currentTexture(c,observed)

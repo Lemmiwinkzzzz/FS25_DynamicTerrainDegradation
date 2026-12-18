@@ -4,7 +4,7 @@
 
 [Latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest/download/FS25_DynamicTerrainDegradation.zip) · [Releases](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases) · [Development build](./FS25_DynamicTerrainDegradation.zip?raw=true) · [Player guide](GUIDE.md)
 
-Take the same shortcut from the barn to the pasture every day and you’ll start to see two worn tracks in the grass. With each trip, the grass between the tracks thins out and a dirt road forms. Heavy traffic widens the road and gradually clears the edges. When traffic stops, plants return along the edges first, then in the center and finally in the tire tracks.
+Take the same shortcut from the barn to the pasture every day and you’ll start to see two worn tracks in the grass. With each trip, the grass between the tracks thins out and a dirt road forms. Heavy traffic widens the road and gradually clears the edges. Worn paths keep the tread patterns of the tires that made them, even after you reload the farm. When traffic stops, plants return along the edges first, then in the center and finally in the tire tracks.
 
 Players and AI workers can make paths through wild grass, forest plants and bare soil. Softer ground shows deeper tire marks and wears faster. Painting a new texture resets wear in that area. AI wheels leave field crops and planted grass intact. When you drive, repeated passes can damage crops if FS25 allows crop destruction.
 

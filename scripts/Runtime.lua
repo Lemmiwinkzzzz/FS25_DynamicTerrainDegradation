@@ -36,7 +36,7 @@ local function axle(vehicle,wheel,x,z,dx,dz)
             local fore=math.abs(u*dz-v*dx)
             local across=math.abs(u*dx+v*dz)
             if fore<=.65 and across>=.5 and u*u+v*v<=16 and (not bestOffset or fore<bestOffset) then
-                best,bestOffset={x=u,z=v,width=other.physics.width or .5},fore
+                best,bestOffset={x=u,z=v,width=other.physics.width or .5,wheel=other},fore
             end
         end
     end
@@ -133,15 +133,22 @@ end
 
 -- Rasterize the path of each actual tire, including dual and trailer wheels.
 -- Break the segment after teleporting, lifting a wheel or changing drivers.
-function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair)
+function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair,wheel,index)
     if not T.finite(x) or not T.finite(z) then return end
     local old=self.routes[node]
     local distance=old and math.sqrt((x-old.x)^2+(z-old.z)^2) or 0
     -- Never apply a new driver's crop permissions to the preceding segment.
     local join=old and old.root==root and old.ai==ai and old.allow==allow
         and self.tick-old.time<500 and distance<6
-    if join and distance<.18 then return end
+    if join and distance<.18 then
+        if old.pose and old.pose.line and distance>.001 then
+            self:wearTail(old,wheel,node,index,width,x,z)
+        end
+        return
+    end
     self.routes[node]={x=x,z=z,time=self.tick,root=root,allow=allow,ai=ai}
+    local route=self.routes[node]
+    local canTrack=wheel and wheel.effects and wheel.effects.hasTireTracks
     local steps=join and math.max(1,math.ceil(distance/.33)) or 1
     local bands=math.max(1,math.ceil(math.min(width,4)/.5))
     for a=1,steps do
@@ -149,10 +156,25 @@ function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair)
         local pz=z+(join and (old.z-z)*(1-a/steps) or 0)
         local other=pair and {i=math.floor((px+pair.x)*2),j=math.floor((pz+pair.z)*2)}
         local changed=false
+        local target,stage,best
         for b=1,bands do
             local offset=width*((b-.5)/bands-.5)
-            local c=self:pass(math.floor((px+dx*offset)*2),math.floor((pz+dz*offset)*2),root,allow,other)
+            local i,j=math.floor((px+dx*offset)*2),math.floor((pz+dz*offset)*2)
+            local c,raised=self:pass(i,j,root,allow,other)
+            if canTrack then
+                -- A wide tire makes one line even when several bands advance.
+                local cell=c or self.cells[T.id(i,j)]
+                if cell and cell.kind=="wild" and cell.original and cell.n>0 and cell.softness~=T.plantsOnly then
+                    local score=(raised or 0)-math.abs(offset)
+                    if not best or score>best then target,stage,best=cell,raised,score end
+                end
+            end
             if c and c.paint>=T.medium then changed=true end
+        end
+        if target and (stage or route.pose or (join and old.pose and old.pose.line)
+                or self:mateMayAdvance(pair,other,dx,dz,px,pz)) then
+            if not route.pose then self:trackPose(route,join and old,wheel,node,index,width,x,z) end
+            if route.pose then self:wearStep(route,old,target,stage,other,wheel,pair and pair.wheel,a,steps) end
         end
         if changed and pair then
             local qx,qz=px+pair.x,pz+pair.z
@@ -186,11 +208,11 @@ function T:wheel(wd,allow)
     local dx,_,dz=localDirectionToWorld(wheel.repr,1,0,0)
     local d=math.sqrt(dx*dx+dz*dz)
     if d<.01 then return end
-    for _,n in ipairs(wd.destructionNodes or {}) do
+    for index,n in ipairs(wd.destructionNodes or {}) do
         if n.node then
             local x,_,z=getWorldTranslation(n.node)
             local pair=axle(v,wheel,x,z,dx/d,dz/d)
-            self:trace(n,root,x,z,dx/d,dz/d,n.width or wheel.physics.width or .5,allowCrop,ai,pair)
+            self:trace(n,root,x,z,dx/d,dz/d,n.width or wheel.physics.width or .5,allowCrop,ai,pair,wheel,index)
         end
     end
 end
@@ -288,15 +310,18 @@ function T:update(dt)
         if self:foliageChanged(flora) then self:mapLayers() end
     end
     if self.host then
+        self:finishWear()
         self:updateWeather(dt)
         self:advance(dt,calendar(g_currentMission.environment))
         self:maintenance()
         self:dryMud()
     end
     self:network(dt)
+    self:replayWear(dt)
 end
 
 function T:deleteMap()
+    self:releaseWear()
     self.active,self.starting=false,false
     self:reset()
 end

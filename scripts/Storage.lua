@@ -139,6 +139,17 @@ function T:readData(xml)
             self.marks[T.id(c.i,c.j)]=T.treadPasses(T.wear(c),c.softness)
         end
     end
+    -- Resolve cross-wheel anchors only after all terrain cells exist.
+    if getXMLInt(xml,"trails#trackFormat")==1 then
+        local accepted,rejected=0,0
+        for i,c in ipairs(self.order) do
+            local data=getXMLString(xml,"trails.cell("..(i-1)..")#wearTracks")
+            if data then
+                if self:readWear(c.i,c.j,data) then accepted=accepted+1 else rejected=rejected+1 end
+            end
+        end
+        print(string.format("[DTD] Wear Tracks loaded in %d cells. Skipped %d invalid records.",accepted,rejected))
+    end
     if format==6 and self.world.span==2 then
         -- A neighboring wheel may have sampled dirt after the first wheel
         -- painted the same terrain vertex. Prefer the pre-paint snapshot.
@@ -192,7 +203,9 @@ function T:save()
     if not file then return false end
     local xml=createXMLFile("DTDWrite",file,"trails")
     if not xml or xml==0 then return false end
+    self:finishWear()
     setXMLInt(xml,"trails#format",9)
+    setXMLInt(xml,"trails#trackFormat",1)
     setXMLInt(xml,"trails#layers",#self.world.layerNames)
     for index,name in ipairs(self.world.layerNames) do
         setXMLString(xml,"trails.layer("..(index-1)..")#name",name)
@@ -200,10 +213,16 @@ function T:save()
     setXMLString(xml,"trails#age",table.concat({self.days,self.months}," "))
     -- A save may immediately follow a brush stroke, before the next sweep.
     for i=#self.order,1,-1 do self:checkEdit(self.order[i]) end
+    local recorded=0
     setXMLInt(xml,"trails#size",#self.order)
     for i,c in ipairs(self.order) do
         local key="trails.cell("..(i-1)..")"
         setXMLString(xml,key.."#kind",c.kind)
+        local lines=self:packWear(c.i,c.j)
+        if lines~="" then
+            setXMLString(xml,key.."#wearTracks",lines)
+            recorded=recorded+1
+        end
         if c.original then
             setXMLString(xml,key.."#original",c.original)
             setXMLString(xml,key.."#lastPaint",c.lastPaint)
@@ -230,6 +249,10 @@ function T:save()
     end
     local result=saveXMLFile(xml)
     delete(xml)
-    if result==false then print("[DTD] Failed to save trail history") end
+    if result==false then
+        print("[DTD] Failed to save trail history")
+    else
+        print(string.format("[DTD] Wear Tracks saved in %d cells.",recorded))
+    end
     return result~=false
 end
