@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.3.0.1"}
+DTD = {version = "0.3.0.10"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {

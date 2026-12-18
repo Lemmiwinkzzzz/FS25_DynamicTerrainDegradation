@@ -7,13 +7,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.1 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.10 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before upgrading.** Version 0.3.0.1 keeps the format 9 terrain records from 0.3.0.0. The host adds optional Wear Track data to the same file. Existing paths keep their wear levels. An old save has no wheel paths for past crossings. New records start when traffic reaches a new dirt stage. Saving in 0.3.0.0 discards these records. Restore the backup before you return to an earlier version. Keep only one copy of the mod in the mods folder.
+**Back up the save before upgrading.** Version 0.3.0.10 keeps the format 9 terrain records from 0.3.0.0. The host adds optional Wear Track data to the same file. Existing paths keep their wear levels. An old save has no wheel paths for past crossings. New records start when traffic reaches a new dirt stage. Saving in 0.3.0.0 discards these records. Restore the backup before you return to an earlier version. Keep only one copy of the mod in the mods folder.
 
 The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
@@ -115,21 +115,23 @@ Repeated traffic reduces the visual depth of new marks. The table below gives th
 
 Each PC uses the map palette for the first impression. Before the host update arrives, a guest can briefly see the local preview color. The host sends the tread stage, original softness and available soil and mud colors. A change of wetness requires only one weather update for the map. The host saves the soil layer and uses its color again after a reload.
 
-### Wear Tracks and Fleeting Tracks
+### Wear Tracks and Fleeting Tracks in this test
 
 **Wear Tracks** preserve the actual tire paths on worn ground outside fields. The host records eligible player and AI wheels. Each new dirt stage can add one pair.
 
-| Dirt stage | Crossing saved | Maximum pairs on that section |
-| --- | --- | --- |
-| Light | The crossing that first exposes dirt | 1 |
-| Medium | The crossing that fills the center | 2 |
-| Heavy | The crossing that widens the road | 3 |
+| Dirt stage | Crossing saved | Maximum saved pairs | Pairs drawn |
+| --- | --- | --- | --- |
+| Light | The crossing that first exposes dirt | 1 | 10 |
+| Medium | The crossing that fills the center | 2 | 20 |
+| Heavy | The crossing that widens the road | 3 | 30 |
 
 The host saves the tread pattern, width, direction and path of each tire. Identical passes can overlap. If one tire advances first, its partner can record a line on eligible ground during the same update. The partner must have ground contact. A tire without a usable pattern leaves no saved line. Filling the road between the tires adds no artificial tread.
 
 Each PC draws saved lines near the camera after loading the farm, joining a game or returning to a road. A reduction in wear removes the newest stage first. A new ground texture resets the records for the edited area. On a heavy path, three idle months normally remove all three pairs.
 
-**Fleeting Tracks** are the ordinary FS25 tire marks. This build leaves their creation and save behavior unchanged. Both kinds of marks share the FS25 display limit. Busy traffic can displace a visible mark. Returning to a road can also darken a mark that FS25 still displays. The saved path remains available until recovery or a ground edit.
+Each PC draws ten copies of each saved line at the original coordinates. Color, opacity and depth per copy follow the same rules as 0.3.0.1. These layers can overlap completely. The save and the network messages contain only the original paths.
+
+**Fleeting Tracks** are the ordinary FS25 tire marks. The test requests a separate system with 32,768 segments for Wear Tracks. It uses the base game tire material and skips replay if setup fails. Each local system has finite capacity. The two systems still share graphics hardware. An in-game test must confirm that FS25 keeps their segment limits separate. The existing final cleanup of ordinary tire marks at ground recovery remains active.
 
 ### Landscaping
 
@@ -189,10 +191,13 @@ On unchanged ground, the mod checks the recorded material at four points. A diff
 - The grid, wheel sampling and gradual recovery produce a distinct path shape. Maps need registered vegetation, terrain attributes and a dirt layer for every effect.
 - Automated tests simulate a host and guests. Live sessions with multiple players, different maps and long-running saves still need field testing. See [the checklist](TESTING.md).
 
-The replay system checks 16 m squares around the camera. It starts drawing when the center of a square is within 64 m. A visit ends beyond 88 m. Each update can submit up to 40 points. Replay uses the current surface height and moisture. If a wheel has no positive opacity sample, the saved line uses 0.35 before the softness adjustment. If there is no soil color during replay, it uses the terrain color. A stage change can also clear other visible tire marks inside that half-metre square.
+The replay system checks 16 m squares around the camera. It starts drawing when the center of a square is within 64 m. A visit ends beyond 88 m. Each update can submit up to 40 points. Replay uses the current surface height and moisture. If a wheel has no positive opacity sample, the saved line uses 0.35 before the softness adjustment. If there is no soil color during replay, it uses the terrain color. When the camera leaves a square, the test clears the private marks there. If the game and material holder supply no atlas size, the test assumes 32. The log identifies that assumption. Compare the replayed tread pattern with a fresh print.
 
 ### GIANTS references
 
+- [createTyreTrackSystem](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=engine&category=31&function=860) accepts a shape with the tire material, a track limit and a segment limit.
+- [loadI3DFile](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=engine&category=9&function=160) permits loading the holder with physics and creation callbacks off.
+- [eraseParallelogram](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=engine&category=31&function=863) targets one track system.
 - [Wheels](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=78&class=826) shows how FS25 reads ground wetness.
 - [WheelEffects](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=93&class=907) shows how FS25 loads the tire pattern and registers the tire node.
 - [TireTracks](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=78&class=811) shows how the wheel supplies the renderer with the ground attributes.

@@ -1,12 +1,33 @@
-# Player-hosted tests for 0.3.0.1
+# Player-hosted tests for 0.3.0.10
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
-**Use a copy of the complete save folder.** The host writes format 9. Restore the backup before you return to 0.2.0.17. Enable tire marks on both PCs. Check both logs for `[DTD] Dynamic Terrain Degradation 0.3.0.1 ready`.
+**Use a copy of the complete save folder.** The host writes format 9. Restore the backup before you return to 0.2.0.17. Enable tire marks on both PCs. Check both logs for `[DTD] Dynamic Terrain Degradation 0.3.0.10 ready`.
 
 Unless a test specifies another condition, use dry ground at 0.000 wetness and fresh grass with 0.60 softness. The host log reports the wetness when it enters a new range and when it reaches 0 or 1. A wet range entry alone does not mean the ground has reached 1.000.
 
-## Wear Tracks in 0.3.0.1
+## 10× visibility and independent segment limits
+
+Use two identical copies of a farm with Wear Tracks saved by [0.3.0.1](https://raw.githubusercontent.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/4f655a9200d39acb348052aa460a00bfb56fca84/FS25_DynamicTerrainDegradation.zip). If the log shows zero saved cells, use the procedure below to make a new test road. Use the same graphics settings, weather, camera angle and time of day. Keep other tire mods off.
+
+1. Load the control copy with 0.3.0.1. Walk to a curve without driving over it. Take a screenshot after the marks appear. Record frame time or FPS.
+2. Replace the ZIP on each PC with the 0.3.0.10 test ZIP. Load the second copy. Look for `[DTD] Wear Tracks 10x. Private ID` in each client log. Record both IDs and the atlas size. If the game ID is unknown, the log alone cannot confirm separation. If the log shows `Wear Track display paused`, keep the reason. The test skips Wear Track replay on that PC.
+3. Stay still while the layers build up. Look for `First nearby replay finished` in the log. On a busy farm, allow time for joining guests to receive the remaining data. Compare the same curve on foot. Check the tread pattern, contrast, edges, direction and bends. Look for solid dark bands where the tread detail disappears.
+4. To check the two limits, keep a saved road in view. Have a guest drive nearby on a different strip until earlier ordinary marks disappear. Check that the saved road stays visible without moving the camera. Then make one fresh mark outside the worn area. Approach a dense saved road on foot. Check whether the fresh mark survives while the saved road appears.
+5. Move more than 110 m away. Return on foot twice. Check for extra darkening and measure the delay on return. Repeat the test after a guest reconnects. Check for changes in frame time.
+6. Check recovery on a heavy path. Expect 30 pairs drawn initially, 20 after one idle month, 10 after two and zero after three. The layers follow the same lines and can look like one pair. Compare screenshots after each stage. Restore the original ZIP after the test.
+
+### Simulation reference
+
+A curved route of approximately 104 m used identical wheel positions for each crossing. The simulator recorded 834 line segments per saved pair. Each client could submit at most 40 points per update. These results count calls to simulated engine functions. The actual decal capacity and appearance require FS25.
+
+| Stage | Segments submitted | Updates to complete | Estimated time at 60 updates per second |
+| --- | ---: | ---: | ---: |
+| Light | 8,340 | 350 | 5.8 s |
+| Medium | 16,680 | 600 | 10 s |
+| Heavy | 25,020 | 840 | 14 s |
+
+### Create the reference road
 
 1. Start on a fresh strip of grass. Drive a shallow S curve. Use the same route for each pass. On dry grass at 0.60 softness, check for light dirt at pass 10. Use the visible stage as the reference on other surfaces.
 2. Save and reload. Check the host log for `[DTD] Wear Tracks saved` and `[DTD] Wear Tracks loaded`. The counts should agree with zero invalid records. Walk to the path without driving over it. Check for one pair of curved treads. A neighboring strip below light wear should have no saved pair.
@@ -32,9 +53,9 @@ For a failure, keep both logs and the host wear XML. Record the map, wetness mes
 
 ## Guest synchronization and frame times
 
-1. Use copies of the same large farm for v0.3.0.0 and v0.3.0.1. Keep the same map, other mods, game speed, camera and graphics settings. Use the same ZIP on both PCs for each run.
+1. Use copies of the same large farm for v0.3.0.0 and v0.3.0.10. Keep the same map, other mods, game speed, camera and graphics settings. Use the same ZIP on both PCs for each run.
 2. Park all vehicles and stop AI workers. Record host frame times for one minute before the guest joins. Have the guest join near a worn path. Check frame times on both PCs during the join and for one minute after the last batch.
-3. For v0.3.0.1, keep the host log entries `[DTD] Guest sync started` and `[DTD] Guest sync complete`. Record the time and PC for each visible pause. Check that the initial transfer ends and does not restart while the same guest stays connected.
+3. For v0.3.0.10, keep the host log entries `[DTD] Guest sync started` and `[DTD] Guest sync complete`. Record the time and PC for each visible pause. Check that the initial transfer ends and does not restart while the same guest stays connected.
 4. Compare nearby vegetation and dirt on both PCs. After the transfer, check a distant road and drive across it. Compare the new tire marks. Repeat the join while the host drives and paints a different texture on part of an old road. Check that the replacement texture stays in place.
 5. Disconnect during the transfer and reconnect. Check that the new transfer completes. If a third PC is available, have both guests join at the same time. Check that both receive changes.
 6. Save, reload and advance four idle months. Verify plant and texture recovery, tire mark removal and preservation of the new landscaping.
@@ -97,7 +118,7 @@ For a failure, keep both logs and the host wear XML. Record the map, wetness mes
 
 ## Tire mark visibility
 
-1. Use separate copies of the same save for v0.2.0.17 and v0.3.0.1. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
+1. Use separate copies of the same save for v0.2.0.17 and v0.3.0.10. Use the same tires, camera position and lighting. Enable tire marks on both PCs. Install the same version on both PCs for each test.
 2. Paint a fresh strip of dirt outside a field. Drive across it once before any other traffic. Compare the new marks on both PCs. Compare the dry tint and depth with the previous build. They should look similar. Compare the ground beside the tire lines. Repeat with a guest driving, then with an AI worker. Look for a subtle soil tint from the first pass. Report any strong orange cast or sudden color changes. Check each log for `[DTD] Tread colors loaded` or `[DTD] No map dirt RGB`.
 3. Compare separate strips after 1, 2, 3, 4, 10, 15 and 20 passes. Use low side lighting to inspect the tread relief. Check that dry tread depth follows the same progression as v0.2.0.17. Overlapping marks can affect visibility. At 0.60 the mod preserves FS25 opacity.
 4. Check whether new impressions follow the soil as dirt appears. Record separately whether old marks change color. Repeat on a custom map and after a guest reconnects. Check that roads and crop fields retain their usual tire marks.

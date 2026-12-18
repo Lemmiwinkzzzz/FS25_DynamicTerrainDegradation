@@ -164,7 +164,6 @@ local function add(self,s,anchor)
         e=e or indexEntry(w,c.i,c.j)
         e.lines[level]=line
         link(w,e,line)
-        self:wearChanged(e,line,true)
         queue(self,e)
     end
     if not e then return end
@@ -197,6 +196,7 @@ function T:finishWear()
             w.pending[e]=nil
             local c=self.cells[e.key]
             if c and w.cells[e.key]==e then
+                self:wearChanged(e)
                 self:emit({kind=1,i=e.i,j=e.j,value=self.marks[e.key] or 0,softness=c.softness,tracks=true})
             end
         end
@@ -211,9 +211,10 @@ local function drop(self,e,line,erase)
         links[line]=nil
         if not next(links) then w.links[line.anchor]=nil end
     end
-    if erase then
-        self:clearImpressions(e.i,e.j)
-        for _,v in pairs(e.lines) do v.shown=nil; self:wearChanged(e,v,false) end
+    if line.visit then
+        self:eraseWearArea(e.i*.5,e.j*.5,.5)
+        for _,v in pairs(e.lines) do v.shown,v.visit,v.copies=nil,nil,nil end
+        self:wearChanged(e,true)
     end
     unindex(w,e)
     local c=self.cells[e.key]
@@ -302,16 +303,26 @@ function T:readWear(i,j,data,live,redraw)
         end
     end
     local e=indexEntry(w,i,j)
-    if redraw then self:clearImpressions(i,j) end
-    for n,l in pairs(lines) do
-        if not redraw then
-            local prior=e.lines[n]
-            if prior then l.shown=prior.shown end
+    -- A live change can overtake a join snapshot. Keep identical sections
+    -- in place, including their position in a partially completed replay.
+    for n,prior in pairs(e.lines) do
+        local l=lines[n]
+        local same=l and #l==#prior and l.atlas==prior.atlas and l.sign==prior.sign
+            and l.width==prior.width and l.alpha==prior.alpha and l.ux==prior.ux and l.uz==prior.uz
+        if same then
+            for a=1,#l do if prior[a]~=l[a] then same=false; break end end
         end
-        if self.host then link(w,e,l) end
-        self:wearChanged(e,l,live and not redraw and not e.lines[n])
+        if same then lines[n]=prior elseif prior.visit then redraw=true end
+    end
+    if redraw then
+        self:eraseWearArea(i*.5,j*.5,.5)
+        for _,l in pairs(lines) do l.shown,l.visit,l.copies=nil,nil,nil end
+    end
+    if self.host then
+        for _,l in pairs(lines) do link(w,e,l) end
     end
     e.lines=lines
+    self:wearChanged(e,redraw)
     unindex(w,e)
     return true
 end

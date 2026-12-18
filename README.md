@@ -1,5 +1,7 @@
 # Dynamic Terrain Degradation
 
+**10× Wear Track test · 0.3.0.10.** Use a copy of the farm. This branch tests a separate tire track system. See the [comparison procedure](TESTING.md). Replace the ZIP with the [control build](https://raw.githubusercontent.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/4f655a9200d39acb348052aa460a00bfb56fca84/FS25_DynamicTerrainDegradation.zip) after testing.
+
 **Farming Simulator 25 · PC** · By Lemmiwinkzzzz
 
 [Latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest/download/FS25_DynamicTerrainDegradation.zip) · [Releases](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases) · [Development build](./FS25_DynamicTerrainDegradation.zip?raw=true) · [Player guide](GUIDE.md)

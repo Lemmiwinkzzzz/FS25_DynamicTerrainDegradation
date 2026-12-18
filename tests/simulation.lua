@@ -2400,12 +2400,49 @@ do
             self.points[#self.points+1]={x=x,z=z,id=id,atlas=self.handles[id][2],sign=direction}
         end
         function system:cutTrack(h) assert(self.handles[h]);self.cuts=self.cuts+1 end
-        m.env.g_currentMission.tireTrackSystem=system
+        local env=m.env
+        local native={tireTrackSystemId=71}
+        local function wrong() error("shared track budget used") end
+        native.createTrack,native.destroyTrack,native.addTrackPoint,native.cutTrack=wrong,wrong,wrong,wrong
+        env.g_currentMission.tireTrackSystem=native
+        system.deleted,system.clears={},{}
+        env.ClassIds={SHAPE=11}
+        env.getRootNode=function() return 1 end
+        env.loadI3DFile=function(path,physics,callbacks,verbose)
+            assert(path=="data/shared/materialHolders/tireTrackMaterialHolder.i3d" and
+                physics==false and callbacks==false and verbose==false)
+            return 410
+        end
+        env.getHasClassId=function(node,id) assert(id==11);return node==411 end
+        env.getNumOfChildren=function(n) return n==410 and 1 or 0 end
+        env.getChildAt=function(n,i) assert(n==410 and i==0);return 411 end
+        env.getNumOfUserAttributes=function(n) return n==411 and 1 or 0 end
+        env.getUserAttributeByIndex=function(n,i) assert(n==411 and i==0);return 16,"atlasSize",1 end
+        env.createTyreTrackSystem=function(root,shape,tracks,segments,atlas,terrain)
+            assert(root==1 and shape==411 and tracks==16 and segments==32768 and atlas==16 and terrain==1)
+            return 72
+        end
+        env.delete=function(n)
+            if type(n)=="number" then
+                assert((n==410 or n==72) and not system.deleted[n])
+                system.deleted[n]=true
+            end
+        end
+        for _,fn in ipairs({"createTrack","destroyTrack","addTrackPoint","cutTrack"}) do
+            env[fn]=function(id,...)
+                assert(id==72)
+                return system[fn](system,...)
+            end
+        end
+        env.eraseParallelogram=function(id,x,z,a,b,c,d)
+            assert(id==72 and a==d and b==0 and c==0)
+            system.clears[#system.clears+1]=a
+        end
         local cam={x=x,z=0}
         m.env.getCamera=function()return cam end
         local function replay(to)
             cam.x=to
-            for i=1,30 do
+            for i=1,150 do
                 local old=#system.points
                 m.t:replayWear(50)
                 assert(not m.t.traces.failed and #system.points-old<=40)
@@ -2434,6 +2471,73 @@ do
         end
     end
 
+    local function countCopies(s,limit)
+        local left,right={},{}
+        for _,p in ipairs(s.points) do
+            if p.z==.1 then
+                local counts=p.x<0 and left or right
+                counts[p.atlas]=(counts[p.atlas] or 0)+1
+            end
+        end
+        for _,counts in ipairs({left,right}) do
+            for atlas=0,2 do
+                if (counts[atlas] or 0)~=(atlas<limit and 10 or 0) then return false end
+            end
+        end
+        return true
+    end
+    for level,threshold in ipairs({10,15,20}) do
+        local trial=machine(true,{})
+        record(trial,false,threshold)
+        local private,show=camera(trial,0)
+        local marks=show(0)
+        check(marks>0 and countCopies(private,level) and show(0)==marks,
+            "independent replay of "..(10*level).." tire pairs without repeated darkening")
+        if level==3 then
+            for month=1,3 do
+                private.points={}
+                trial.t.months=month
+                for _=1,50 do trial.t:maintenance() end
+                show(0)
+                check(countCopies(private,3-month) and #private.clears>0 and
+                    (month==3 or #trial.env.erased==0),"private recovery to "..((3-month)*10).." pairs")
+            end
+        end
+        trial.t:deleteMap()
+        check(private.deleted[72] and private.deleted[410] and not private.deleted[71],
+            "only private tracks and private material released")
+    end
+    do
+        local trial=machine(true,{})
+        record(trial,true,20)
+        local private,show=camera(trial,0)
+        for n=1,8 do trial.t:replayWear(50) end
+        local partial=#private.points
+        show(200)
+        private.points={}
+        show(0)
+        check(partial>0 and partial<#private.points and countCopies(private,3),
+            "camera exit during replay clears the partial stack before returning")
+        local start=#private.points
+        local t=trial.t
+        for _,entry in pairs(t.traces.cells) do
+            local raw=t:packWear(entry.i,entry.j)
+            assert(t:readWear(entry.i,entry.j,raw))
+        end
+        check(show(0)==start,"repeat snapshot adds no extra copies")
+    end
+    for _,failure in ipairs({"missing","shared","holder","disabled"}) do
+        local trial=machine(true,{})
+        record(trial,false,10)
+        local private=camera(trial,0)
+        if failure=="missing" then trial.env.createTyreTrackSystem=nil
+        elseif failure=="shared" then trial.env.createTyreTrackSystem=function() return 71 end
+        elseif failure=="holder" then trial.env.loadI3DFile=function() return 0 end
+        else trial.env.getTyreTracksSegmentsCoeff=function() return 0 end end
+        trial.t:replayWear(16)
+        check((failure=="disabled" or trial.t.traces.failed) and #private.points==0 and
+            not private.deleted[71] and trial.t:save(),"no shared fallback when renderer is "..failure)
+    end
     local saved={}
     local m=machine(true,saved)
     local watcher=machine(false,{})
@@ -2452,7 +2556,7 @@ do
     check(left[32][1]==math.floor((-.75+.08+.08*math.sin(.3))*1000+.5)
         and left[32][1]~=left[32][3],"curve uses the offset tire link")
     check(not t.traces.cells[t.id(0,1)],"road fill creates no Wear Tracks")
-    check(replay(0)==0,"no immediate replay on top of the live marks")
+    check(replay(0)>0,"private renderer includes settled live records")
     drain()
     check(dump(watcher.t)==dump(t),"guest receives complete live Wear Tracks")
     local off=machine(true,{})
@@ -2465,7 +2569,7 @@ do
     local gs,guestReplay=camera(sight,200)
     check(guestReplay(200)==0 and guestReplay(0)>0,"late guest draws saved paths only nearby")
     local total=replay(200)
-    check(total==0 and replay(0)>0,"returning to the road restores paths")
+    check(total>0 and #system.clears>0 and replay(0)==total*2,"exiting clears private tiles and returning restores them once")
     total=#system.points
     check(replay(0)==total and system.next==3 and system.cuts>=6,
         "native handles reused and stationary camera adds no duplicate layers")

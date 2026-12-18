@@ -3,10 +3,12 @@
     <!-- Silo reads the following GitHub URL for update checks.
          https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation -->
     <author>Lemmiwinkzzzz</author>
-    <version>0.3.0.1</version>
-    <title><en>Dynamic Terrain Degradation</en></title>
+    <version>0.3.0.10</version>
+    <title><en>Dynamic Terrain Degradation [10x TEST]</en></title>
     <description>
-        <en><![CDATA[Repeated traffic wears down wild grass and ground cover. Dirt paths form on busy routes. Worn paths retain tire patterns through a save and reload. Wet ground shows darker tire marks and can turn muddy under traffic. When traffic stops, paths narrow in stages before vegetation returns.
+        <en><![CDATA[Test build. Saved tire lines use ten layers in a separate track system. Use a copy of the farm.
+
+Repeated traffic wears down wild grass and ground cover. Dirt paths form on busy routes. Worn paths retain tire patterns through a save and reload. Wet ground shows darker tire marks and can turn muddy under traffic. When traffic stops, paths narrow in stages before vegetation returns.
 
 Players and AI workers can make paths. AI wheels do not damage field crops or planted grass. Wear and recovery are automatic.
 
@@ -21,6 +23,7 @@ Supports single-player and player-hosted multiplayer. Back up your save before f
         <sourceFile filename="scripts/Terrain.lua"/>
         <sourceFile filename="scripts/Roads.lua"/>
         <sourceFile filename="scripts/WearTracks.lua"/>
+        <sourceFile filename="scripts/WearRenderer.lua"/>
         <sourceFile filename="scripts/TrackReplay.lua"/>
         <sourceFile filename="scripts/Network.lua"/>
         <sourceFile filename="scripts/Storage.lua"/>
