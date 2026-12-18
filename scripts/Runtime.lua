@@ -156,25 +156,28 @@ function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair,wheel,index)
         local pz=z+(join and (old.z-z)*(1-a/steps) or 0)
         local other=pair and {i=math.floor((px+pair.x)*2),j=math.floor((pz+pair.z)*2)}
         local changed=false
-        local target,stage,best
+        local target,keep,best,entered
         for b=1,bands do
             local offset=width*((b-.5)/bands-.5)
             local i,j=math.floor((px+dx*offset)*2),math.floor((pz+dz*offset)*2)
-            local c,raised=self:pass(i,j,root,allow,other)
+            local c,slot,accepted=self:pass(i,j,root,allow,other)
             if canTrack then
                 -- A wide tire makes one line even when several bands advance.
                 local cell=c or self.cells[T.id(i,j)]
                 if cell and cell.kind=="wild" and cell.original and cell.n>0 and cell.softness~=T.plantsOnly then
-                    local score=(raised or 0)-math.abs(offset)
-                    if not best or score>best then target,stage,best=cell,raised,score end
+                    local score=(slot or 0)-math.abs(offset)
+                    if not best or score>best then target,keep,best,entered=cell,slot,score,accepted end
                 end
             end
             if c and c.paint>=T.medium then changed=true end
         end
-        if target and (stage or route.pose or (join and old.pose and old.pose.line)
-                or self:mateMayAdvance(pair,other,dx,dz,px,pz)) then
+        if target and (keep or route.pose or (join and old.pose and old.pose.line)
+                or (entered and target.paint==0 and self:mateMayAdvance(pair,other,dx,dz,px,pz))) then
             if not route.pose then self:trackPose(route,join and old,wheel,node,index,width,x,z) end
-            if route.pose then self:wearStep(route,old,target,stage,other,wheel,pair and pair.wheel,a,steps) end
+            if route.pose then
+                local mate=pair and pair.wheel
+                self:wearStep(route,old,target,keep,entered and other or nil,wheel,mate,a,steps)
+            end
         end
         if changed and pair then
             local qx,qz=px+pair.x,pz+pair.z

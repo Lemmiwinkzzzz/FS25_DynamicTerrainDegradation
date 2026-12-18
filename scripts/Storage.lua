@@ -140,12 +140,13 @@ function T:readData(xml)
         end
     end
     -- Resolve cross-wheel anchors only after all terrain cells exist.
-    if getXMLInt(xml,"trails#trackFormat")==1 then
+    local tracks=getXMLInt(xml,"trails#trackFormat")
+    if tracks==1 or tracks==2 then
         local accepted,rejected=0,0
         for i,c in ipairs(self.order) do
             local data=getXMLString(xml,"trails.cell("..(i-1)..")#wearTracks")
             if data then
-                if self:readWear(c.i,c.j,data) then accepted=accepted+1 else rejected=rejected+1 end
+                if self:readWear(c.i,c.j,data,tracks) then accepted=accepted+1 else rejected=rejected+1 end
             end
         end
         print(string.format("[DTD] Wear Tracks loaded in %d cells. Skipped %d invalid records.",accepted,rejected))
@@ -205,7 +206,7 @@ function T:save()
     if not xml or xml==0 then return false end
     self:finishWear()
     setXMLInt(xml,"trails#format",9)
-    setXMLInt(xml,"trails#trackFormat",1)
+    setXMLInt(xml,"trails#trackFormat",2)
     setXMLInt(xml,"trails#layers",#self.world.layerNames)
     for index,name in ipairs(self.world.layerNames) do
         setXMLString(xml,"trails.layer("..(index-1)..")#name",name)

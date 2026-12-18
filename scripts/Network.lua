@@ -2,6 +2,9 @@
 -- plus guarded, still-current density changes. Never replay old paint strokes.
 local T=DTD
 local LIMIT=48
+-- Stop a batch after the current cell reaches this budget. A cell is
+-- atomic, but its history can span multiple short stream strings.
+local TRACK_BYTES,CHUNK=8192,768
 DTDJoinEvent={}
 local requestMT=Class(DTDJoinEvent,Event)
 InitEventClass(DTDJoinEvent,"DTDJoinEvent")
@@ -126,11 +129,12 @@ function DTDFrameEvent:writeStream(s,connection)
             streamWriteString(s,v.texture)
         elseif v.kind==1 then
             streamWriteUIntN(s,v.value,8)
-            streamWriteBool(s,v.tracks==true)
+            streamWriteBool(s,v.tracks~=nil)
             if v.tracks then
-                streamWriteBool(s,v.initial==true)
-                streamWriteBool(s,v.redraw==true)
-                streamWriteString(s,T:packWear(v.i,v.j))
+                streamWriteUIntN(s,math.ceil(#v.tracks/CHUNK),5)
+                for first=1,#v.tracks,CHUNK do
+                    streamWriteString(s,v.tracks:sub(first,first+CHUNK-1))
+                end
             end
             if v.value>0 then
                 streamWriteUIntN(s,v.softness or T.neutral,10)
@@ -178,9 +182,9 @@ function DTDFrameEvent:readStream(s,connection)
         elseif v.kind==1 then
             v.value=streamReadUIntN(s,8)
             if streamReadBool(s) then
-                v.initial=streamReadBool(s)
-                v.redraw=streamReadBool(s)
-                v.tracks=streamReadString(s)
+                local parts={}
+                for part=1,streamReadUIntN(s,5) do parts[part]=streamReadString(s) end
+                v.tracks=table.concat(parts)
             end
             if v.value>0 then
                 v.softness=streamReadUIntN(s,10)
@@ -216,9 +220,9 @@ function DTDFrameEvent:run(connection)
             T.remoteColors[k],T.remoteMud[k]=v.colors,v.mud
             T.remoteSoftness[k]=v.softness
             if v.value==0 and T.traces.cells[k] then
-                T:readWear(v.i,v.j,"",false,v.redraw)
+                T:readWear(v.i,v.j,"")
             elseif type(v.tracks)=="string" then
-                T:readWear(v.i,v.j,v.tracks,not v.initial,v.redraw)
+                T:readWear(v.i,v.j,v.tracks,2)
             end
         elseif v.kind==2 then
             if T:ground(v.i,v.j)==v.ground then T:transition(v,v.patch,v.reverse) end
@@ -258,9 +262,9 @@ end
 local function snapshot(self,connection,peer,budget)
     scan(self,peer,connection)
     local batch={}
-    local dense=0
+    local dense,bytes=0,0
     for _=1,budget do
-        if #batch>=JOIN_LIMIT-1 or dense>=DENSITY_LIMIT then break end
+        if #batch>=JOIN_LIMIT-1 or dense>=DENSITY_LIMIT or bytes>=TRACK_BYTES then break end
         local c=peer.cell or take(peer)
         if not c then break end
         local k=T.id(c.i,c.j)
@@ -273,8 +277,9 @@ local function snapshot(self,connection,peer,budget)
                 if not resume then
                     local count=self.marks[k]
                     if count then
-                        batch[#batch+1]={kind=1,i=c.i,j=c.j,value=count,softness=c.softness,
-                                tracks=self.traces.cells[k]~=nil,initial=true}
+                        local data=self.traces.cells[k] and self:packWear(c.i,c.j)
+                        if data then bytes=bytes+#data end
+                        batch[#batch+1]={kind=1,i=c.i,j=c.j,value=count,softness=c.softness,tracks=data}
                     end
                     if c.lastPaint~=c.original then
                         local texture=self:currentTexture(c,observed)
@@ -352,8 +357,8 @@ function T:network(dt)
     -- Drain large live bursts across updates instead of validating eight
     -- packets on the same frame. Preserve the order of changes and erases.
     local items={}
-    local stop=net.head+LIMIT
-    while net.head<stop and net.head<=#net.out do
+    local stop,bytes=net.head+LIMIT,0
+    while net.head<stop and net.head<=#net.out and bytes<TRACK_BYTES do
         local change=net.out[net.head]
         if change.kind==0 then
             -- Do not erase new traffic while draining an older recovery batch.
@@ -370,6 +375,10 @@ function T:network(dt)
             self:checkEdit(source)
         end
         if not source or not source.edited then
+            if change.tracks then
+                change.tracks=self:packWear(change.i,change.j)
+                bytes=bytes+#change.tracks
+            end
             items[#items+1]=change
         elseif change.kind==0 then
             -- Drop the old enhancement without erasing new physical tracks.

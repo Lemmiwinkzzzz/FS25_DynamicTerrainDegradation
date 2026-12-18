@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.3.0.1"}
+DTD = {version = "0.3.0.11"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -221,16 +221,23 @@ function T:pass(i,j,vehicle,allowCrop,opposite)
     self:mark(c,wear)
     local level=math.max(c.paint,T.stage(wear,c.softness))
     local covered=(c.cover or 0)>self.months+1e-6
-    local raised
+    local previous=c.paint
     local wetRoad=self:needsMud(c) and (level>0 or covered or self:sharedPaint(c,true))
     if not c.legacyPaint and (level>c.paint or wetRoad) then
         local applied=self:paintCell(c,math.max(level,T.light),true)
         if applied then
-            if level>c.paint then raised=level end
             c.paint=level
         elseif applied==false then self:forgetEdit(c); return end
     end
-    if c.n>=WEAR_PASSES then return c,raised end
+    -- One accepted crossing can add at most one trace, even if wet wear
+    -- advanced by two. Record only after a confirmed paint transition.
+    -- The slot survives down to the first stage reached by this crossing
+    -- or the next stage if the vehicle is between two thresholds.
+    local keep
+    if not c.legacyPaint and c.paint==level and c.paint>=T.light and previous<T.heavy then
+        keep=previous==0 and c.paint or previous==T.light and T.medium or T.heavy
+    end
+    return c.n>=WEAR_PASSES and c or nil,keep,true
 end
 
 -- Older saves can have a different pass count for the same paint strength.

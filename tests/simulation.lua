@@ -2400,12 +2400,49 @@ do
             self.points[#self.points+1]={x=x,z=z,id=id,atlas=self.handles[id][2],sign=direction}
         end
         function system:cutTrack(h) assert(self.handles[h]);self.cuts=self.cuts+1 end
-        m.env.g_currentMission.tireTrackSystem=system
+        local env=m.env
+        local native={tireTrackSystemId=71}
+        local function wrong() error("shared track budget used") end
+        native.createTrack,native.destroyTrack,native.addTrackPoint,native.cutTrack=wrong,wrong,wrong,wrong
+        env.g_currentMission.tireTrackSystem=native
+        system.deleted,system.clears={},{}
+        env.ClassIds={SHAPE=11}
+        env.getRootNode=function() return 1 end
+        env.loadI3DFile=function(path,physics,callbacks,verbose)
+            assert(path=="data/shared/materialHolders/tireTrackMaterialHolder.i3d" and
+                physics==false and callbacks==false and verbose==false)
+            return 410
+        end
+        env.getHasClassId=function(node,id) assert(id==11);return node==411 end
+        env.getNumOfChildren=function(n) return n==410 and 1 or 0 end
+        env.getChildAt=function(n,i) assert(n==410 and i==0);return 411 end
+        env.getNumOfUserAttributes=function(n) return n==411 and 1 or 0 end
+        env.getUserAttributeByIndex=function(n,i) assert(n==411 and i==0);return 16,"atlasSize",1 end
+        env.createTyreTrackSystem=function(root,shape,tracks,segments,atlas,terrain)
+            assert(root==1 and shape==411 and tracks==16 and segments==32768 and atlas==16 and terrain==1)
+            return 72
+        end
+        env.delete=function(n)
+            if type(n)=="number" then
+                assert((n==410 or n==72) and not system.deleted[n])
+                system.deleted[n]=true
+            end
+        end
+        for _,fn in ipairs({"createTrack","destroyTrack","addTrackPoint","cutTrack"}) do
+            env[fn]=function(id,...)
+                assert(id==72)
+                return system[fn](system,...)
+            end
+        end
+        env.eraseParallelogram=function(id,x,z,a,b,c,d)
+            assert(id==72 and a==d and b==0 and c==0)
+            system.clears[#system.clears+1]=a
+        end
         local cam={x=x,z=0}
         m.env.getCamera=function()return cam end
         local function replay(to)
             cam.x=to
-            for i=1,30 do
+            for i=1,150 do
                 local old=#system.points
                 m.t:replayWear(50)
                 assert(not m.t.traces.failed and #system.points-old<=40)
@@ -2434,6 +2471,155 @@ do
         end
     end
 
+    local function countsMatch(s,expected)
+        local left,right={},{}
+        for _,p in ipairs(s.points) do
+            if p.z==.1 then
+                local counts=p.x<0 and left or right
+                counts[p.atlas]=(counts[p.atlas] or 0)+1
+            end
+        end
+        for _,counts in ipairs({left,right}) do
+            for atlas=0,2 do
+                if (counts[atlas] or 0)~=expected[atlas+1] then return false end
+            end
+        end
+        return true
+    end
+    -- Give every crossing a unique width. Recovery must keep the newest
+    -- geometry even when all wheels use the same tread pattern.
+    local function crossing(m,move,pair,n,wet)
+        m.t:advance(6100)
+        m.t:setWetness(wet and 1000 or 0)
+        for _,wheel in ipairs(pair) do wheel.destructionNodes[1].width=.30+n*.001 end
+        move(.05);move(.24);move(.43);move(.48)
+        m.t:advance(600)
+        m.t:finishWear()
+    end
+    local function idle(m,months)
+        m.t.months=m.t.months+months
+        for _=1,50 do m.t:maintenance() end
+    end
+    local function sequence(t,first,last)
+        for _,i in ipairs({-2,2}) do
+            local e=t.traces.cells[t.id(i,0)]
+            if first>last then
+                if e then return false end
+            else
+                if not e or #e.lines~=last-first+1 then return false end
+                for pos,l in ipairs(e.lines) do
+                    if l.width~=300+first+pos-1 or l[#l]~=480 then return false end
+                end
+            end
+        end
+        return true
+    end
+    for _,case in ipairs({
+        {label="wet",soft=.6,wetAfter=0,light=8,medium=12,heavy=16},
+        {label="dry then wet",soft=.6,wetAfter=10,light=10,medium=14,heavy=18},
+        {label="firm",soft=.2,wetAfter=100,light=15,medium=23,heavy=30},
+        {label="soft",soft=1,wetAfter=100,light=7,medium=10,heavy=14}
+    }) do
+        local store={}
+        local m=machine(true,store)
+        for _,i in ipairs({-2,2}) do m.land(i,0).depth=case.soft end
+        local advance,pair=rig(m,true)
+        for n=1,case.heavy+3 do
+            crossing(m,advance,pair,n,n>case.wetAfter)
+            assert(sequence(m.t,case.light,math.min(n,case.heavy)),case.label.." crossing "..n)
+        end
+        check(m.t.cells[m.t.id(-2,0)].paint==m.t.heavy,case.label.." saves only actual crossings through heavy")
+        if case.soft==.2 then
+            local guest=machine(false,{})
+            local sync=wire(m,guest)
+            local write,segments=m.env.streamWriteString,0
+            m.env.streamWriteString=function(s,value)
+                assert(#value<=768)
+                if #value==768 then segments=segments+1 end
+                return write(s,value)
+            end
+            sync()
+            check(#m.t:packWear(-2,0)>1024 and segments>=2 and dump(guest.t)==dump(m.t),
+                "long track histories are split and reassembled without loss")
+        end
+        m.t:setWetness(0)
+        idle(m,1)
+        local first=case.heavy-(case.medium-case.light)
+        check(sequence(m.t,first,case.heavy),case.label.." keeps the newest medium count after drying")
+        assert(m.t:save())
+        local re=machine(true,store)
+        assert(dump(re.t)==dump(m.t))
+        idle(re,1)
+        check(sequence(re.t,case.heavy,case.heavy),case.label.." keeps the last real crossing after reload")
+        idle(re,1)
+        check(sequence(re.t,1,0),case.label.." removes the last pair at soil restoration")
+    end
+    do
+        local m=machine(true,{})
+        local move,pair=rig(m,false)
+        for n=1,20 do crossing(m,move,pair,n,false) end
+        idle(m,1)
+        for n=21,26 do crossing(m,move,pair,n,true) end
+        check(sequence(m.t,15,24),"new traffic after recovery appends four wet crossings to six dry ones")
+        idle(m,1)
+        check(sequence(m.t,19,24),"second recovery removes the four oldest real crossings")
+        idle(m,2)
+        check(sequence(m.t,1,0),"a time skip through soil restoration clears all remaining pairs")
+    end
+    local recorded={{1,0,0},{5,1,0},{5,5,1}}
+    local recovered={{0,5,1},{0,0,1},{0,0,0}}
+    for level,threshold in ipairs({10,15,20}) do
+        local trial=machine(true,{})
+        record(trial,false,threshold)
+        local private,show=camera(trial,0)
+        local marks=show(0)
+        check(marks>0 and countsMatch(private,recorded[level]) and show(0)==marks,
+            "independent replay of "..(threshold-9).." original tire pairs without repeated darkening")
+        if level==3 then
+            for month=1,3 do
+                private.points={}
+                trial.t.months=month
+                for _=1,50 do trial.t:maintenance() end
+                show(0)
+                check(countsMatch(private,recovered[month]) and #private.clears>0 and
+                    (month==3 or #trial.env.erased==0),"private recovery to "..(({6,1,0})[month]).." newest pairs")
+            end
+        end
+        trial.t:deleteMap()
+        check(private.deleted[72] and private.deleted[410] and not private.deleted[71],
+            "only private tracks and private material released")
+    end
+    do
+        local trial=machine(true,{})
+        record(trial,true,20)
+        local private,show=camera(trial,0)
+        for n=1,8 do trial.t:replayWear(50) end
+        local partial=#private.points
+        show(200)
+        private.points={}
+        show(0)
+        check(partial>0 and partial<#private.points and countsMatch(private,recorded[3]),
+            "camera exit during replay clears the partial stack before returning")
+        local start=#private.points
+        local t=trial.t
+        for _,entry in pairs(t.traces.cells) do
+            local raw=t:packWear(entry.i,entry.j)
+            assert(t:readWear(entry.i,entry.j,raw))
+        end
+        check(show(0)==start,"repeat snapshot adds no extra copies")
+    end
+    for _,failure in ipairs({"missing","shared","holder","disabled"}) do
+        local trial=machine(true,{})
+        record(trial,false,10)
+        local private=camera(trial,0)
+        if failure=="missing" then trial.env.createTyreTrackSystem=nil
+        elseif failure=="shared" then trial.env.createTyreTrackSystem=function() return 71 end
+        elseif failure=="holder" then trial.env.loadI3DFile=function() return 0 end
+        else trial.env.getTyreTracksSegmentsCoeff=function() return 0 end end
+        trial.t:replayWear(16)
+        check((failure=="disabled" or trial.t.traces.failed) and #private.points==0 and
+            not private.deleted[71] and trial.t:save(),"no shared fallback when renderer is "..failure)
+    end
     local saved={}
     local m=machine(true,saved)
     local watcher=machine(false,{})
@@ -2444,15 +2630,15 @@ do
     local t=m.t
     local e=t.traces.cells[t.id(-2,1)]
     local left,right=e.lines,t.traces.cells[t.id(2,1)].lines
-    check(left[32].atlas==0 and left[72].atlas==1 and left[112].atlas==2
-        and left[32].width==400 and left[72].width==450 and left[112].width==500,
-        "three original patterns and widths retained after more traffic")
-    check(left[32].sign==1 and right[32].sign==-1 and left[72].sign==-1 and right[72].sign==1,
+    check(#left==11 and #right==11 and left[1].atlas==0 and left[6].atlas==1 and left[11].atlas==2
+        and left[1].width==400 and left[6].width==450 and left[11].width==500,
+        "all eleven passes retain their own pattern and width after heavy wear")
+    check(left[1].sign==1 and right[1].sign==-1 and left[6].sign==-1 and right[6].sign==1,
         "inversion and reverse travel preserved")
-    check(left[32][1]==math.floor((-.75+.08+.08*math.sin(.3))*1000+.5)
-        and left[32][1]~=left[32][3],"curve uses the offset tire link")
+    check(left[1][1]==math.floor((-.75+.08+.08*math.sin(.3))*1000+.5)
+        and left[1][1]~=left[1][3],"curve uses the offset tire link")
     check(not t.traces.cells[t.id(0,1)],"road fill creates no Wear Tracks")
-    check(replay(0)==0,"no immediate replay on top of the live marks")
+    check(replay(0)>0,"private renderer includes settled live records")
     drain()
     check(dump(watcher.t)==dump(t),"guest receives complete live Wear Tracks")
     local off=machine(true,{})
@@ -2461,20 +2647,45 @@ do
     local sight=machine(false,{})
     local sync=wire(m,sight)
     sync()
-    check(dump(sight.t)==dump(t),"late join receives three complete paths")
+    check(dump(sight.t)==dump(t),"late join receives every qualifying crossing")
     local gs,guestReplay=camera(sight,200)
     check(guestReplay(200)==0 and guestReplay(0)>0,"late guest draws saved paths only nearby")
     local total=replay(200)
-    check(total==0 and replay(0)>0,"returning to the road restores paths")
+    check(total>0 and #system.clears>0 and replay(0)==total*2,"exiting clears private tiles and returning restores them once")
     total=#system.points
     check(replay(0)==total and system.next==3 and system.cuts>=6,
         "native handles reused and stationary camera adds no duplicate layers")
     local sig=dump(t)
-    check(t:save() and saved[file]["trails#trackFormat"]==1,"store optional Wear Tracks with the farm")
+    check(t:save() and saved[file]["trails#trackFormat"]==2,"store optional Wear Tracks with the farm")
     local re=machine(true,saved)
     check(re.t.active and dump(re.t)==sig,"all track coordinates survive reload")
     local sim,render=camera(re,0)
     check(render(0)>0,"reloaded farm restores treads at the camera")
+    local legacy=clone(saved)
+    legacy[file]["trails#trackFormat"]=1
+    for key,data in pairs(legacy[file]) do
+        if key:find("#wearTracks",1,true) then
+            local rows,seen={},{}
+            for row in data:gmatch("[^|]+") do
+                local parts={}
+                for v in row:gmatch("%S+") do parts[#parts+1]=v end
+                if not seen[parts[1]] then
+                    seen[parts[1]]=true
+                    for _=1,3 do table.remove(parts,10) end
+                    rows[#rows+1]=table.concat(parts," ")
+                end
+            end
+            legacy[file][key]=table.concat(rows,"|")
+        end
+    end
+    local imported=machine(true,legacy)
+    local prior=imported.t.traces.cells[t.id(-2,1)]
+    check(#prior.lines==3 and prior.lines[1].atlas==0,"format 1 imports only the three existing lines")
+    idle(imported,1)
+    check(#prior.lines==2 and prior.lines[1].atlas==1 and prior.lines[2].atlas==2,
+        "oldest line retires first on imported farms")
+    check(imported.t:save() and legacy[file]["trails#trackFormat"]==2 and
+        dump(machine(true,legacy).t)==dump(imported.t),"format 1 records upgrade on save and retain their order")
     local older=clone(saved)
     older[file]["trails#trackFormat"]=nil
     local old=machine(true,older)
@@ -2493,7 +2704,7 @@ do
         local entry=t.traces.cells[t.id(-2,1)]
         local num=0
         if entry then for _ in pairs(entry.lines) do num=num+1 end end
-        check(num==3-month and dump(t)==dump(sight.t),"guest and host reverse Wear Tracks at month "..month)
+        check(num==({6,1,0})[month] and dump(t)==dump(sight.t),"guest and host reverse Wear Tracks at month "..month)
     end
     check(not next(t.traces.cells) and not next(t.traces.buckets),"empty track index after recovery")
     re.t:deleteMap()
@@ -2505,7 +2716,7 @@ do
     for n=1,9 do part.t:pass(-2,0,{},false) end
     move(.1);move(.35)
     local other=part.t.traces.cells[part.t.id(2,0)]
-    check(other and other.lines[32].anchor==part.t.id(-2,0) and part.t.cells[part.t.id(2,0)].n==1,
+    check(other and other.lines[1].anchor==part.t.id(-2,0) and part.t.cells[part.t.id(2,0)].n==1,
         "one wheel reaches light wear and preserves both real lines without adding wear")
     assert(part.t:save())
     local restore=machine(true,mixed)
@@ -2513,11 +2724,41 @@ do
     restore.t:forgetEdit(restore.t.cells[part.t.id(-2,0)])
     check(not next(restore.t.traces.cells) and not next(restore.t.traces.links),
         "forget both linked records when the source is repainted")
+    do
+        local trial=machine(true,{})
+        local nextStep,both=rig(trial,true)
+        for n=1,9 do trial.t:pass(-2,0,{},false) end
+        for n=1,8 do trial.t:pass(2,0,{},false) end
+        for n=10,21 do crossing(trial,nextStep,both,n,false) end
+        idle(trial,2)
+        local traces=trial.t.traces
+        local a,b=traces.cells[trial.t.id(-2,0)],traces.cells[trial.t.id(2,0)]
+        check(not next(traces.links) and #a.lines==1 and #b.lines==1
+            and a.lines[1].width==320 and b.lines[1].width==321,
+            "staggered wheels keep the newest real line on each side at light")
+    end
+    do
+        local trial=machine(true,{})
+        local step=rig(trial,true)
+        for n=1,9 do trial.t:pass(-2,0,{},false) end
+        step(.05);step(.26)
+        local private,show=camera(trial,0)
+        trial.t:advance(250)
+        trial.t:finishWear()
+        show(0)
+        private.points={}
+        step(.33)
+        trial.t:advance(250)
+        trial.t:finishWear()
+        show(0)
+        check(#private.clears==2 and #private.points==6 and private.points[3].z==.33,
+            "a slow wheel extends a settled line and replaces its displayed endpoint once")
+    end
     local tiny=machine(true,{})
     local step,pair=rig(tiny,true)
     for i=1,9 do tiny.t:pass(2,0,{},false) end
     step(.09);step(.13);step(.21)
-    local last=tiny.t.traces.cells[tiny.t.id(-2,0)].lines[32]
+    local last=tiny.t.traces.cells[tiny.t.id(-2,0)].lines[1]
     check(#last==4 and last[4]==210 and tiny.t.cells[tiny.t.id(2,0)].n==10,
         "second wheel can trigger the pair and a short stop preserves the final point")
     step(.36)

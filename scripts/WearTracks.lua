@@ -1,19 +1,19 @@
 -- The host keeps short, joined sections of real wheel paths. A strip belongs
 -- to the direct half-metre cell under that wheel. Road fill never records one.
 local T=DTD
-local levels={T.light,T.medium,T.heavy}
+local function isLevel(n) return n==T.light or n==T.medium or n==T.heavy end
 local function mm(x) return math.floor(x*1000+.5) end
 
 function T:resetWearTracks()
-    self.traces={cells={},buckets={},links={},samples={},raised={},pending={},handles={},visible={}}
+    self.traces={cells={},buckets={},links={},samples={},crossings={},pending={},handles={},visible={},serial=T.heavy}
 end
 
--- A wheel that runs first must be available if its mate raises the stage
--- later in this update. Wet traffic can add at most two effective passes.
+-- A wheel that runs first can have a qualifying mate later in the same
+-- update. Wet traffic can add at most two effective passes.
 -- Reading the existing cells here avoids additional terrain or pose queries.
 function T:mateMayAdvance(pair,other,dx,dz,x,z)
     if not pair then return false end
-    if self.traces.raised[pair.wheel] then return true end
+    if self.traces.crossings[pair.wheel] then return true end
     local bands=math.max(1,math.ceil(math.min(pair.width,4)/.5))
     for b=1,bands do
         local offset=pair.width*((b-.5)/bands-.5)
@@ -23,7 +23,7 @@ function T:mateMayAdvance(pair,other,dx,dz,x,z)
         end
         local c=self.cells[T.id(i,j)]
         if c and c.kind=="wild" and c.softness~=T.plantsOnly and c.paint<T.heavy
-            and T.stage(T.wear(c)+(self.wearBonus>0 and 2 or 1),c.softness)>c.paint then return true end
+            and (c.paint>0 or T.stage(T.wear(c)+(self.wearBonus>0 and 2 or 1),c.softness)>0) then return true end
     end
     return false
 end
@@ -55,9 +55,16 @@ function T:trackPose(route,old,wheel,node,index,width,x,z)
     route.pose={x=x,z=z,ux=mm(ux),uz=mm(uz),width=w,atlas=math.floor(atlas),sign=sign,run=run}
 end
 
+local function queue(self,e,line)
+    -- A slow wheel can extend a line already displayed. Redraw the
+    -- square once after the last change to the endpoint.
+    if line and line.shown then e.redraw=true end
+    self.traces.pending[e]=self.tick+200
+end
+
 -- Defer the match until both wheels have run. Either wheel can reach a
 -- threshold first. Require the same axle, update and direct ground contact.
-function T:wearStep(route,old,c,stage,other,wheel,mate,a,steps)
+function T:wearStep(route,old,c,keep,other,wheel,mate,a,steps)
     local w=self.traces
     local p=route.pose
     local before=old and old.pose
@@ -68,26 +75,27 @@ function T:wearStep(route,old,c,stage,other,wheel,mate,a,steps)
         local line=before.line
         line[#line-1],line[#line]=nil,nil
         before.tail=nil
+        if not line.removed then queue(self,before.entry,line) end
     end
     local dx,dz=(p.x-before.x)/steps,(p.z-before.z)/steps
     local x,z=before.x+a*dx,before.z+a*dz
-    local sample={cell=c,level=stage,other=other,wheel=wheel,mate=mate,pose=p,time=self.tick,
+    local sample={cell=c,level=c.paint,keep=keep,pass=self.marks[T.id(c.i,c.j)],other=other,wheel=wheel,mate=mate,pose=p,time=self.tick,
         x0=mm(x-dx),z0=mm(z-dz),x=mm(x),z=mm(z)}
     w.samples[#w.samples+1]=sample
-    if stage then
-        local list=w.raised[wheel] or {}
-        w.raised[wheel]=list
+    if keep then
+        local list=w.crossings[wheel] or {}
+        w.crossings[wheel]=list
         list[#list+1]=sample
     end
 end
 
 local function opposite(w,s)
-    if not s.other or not w.raised[s.mate] then return end
+    if s.level~=0 or not s.other or not w.crossings[s.mate] then return end
     local closest,best=nil,5
-    for _,v in ipairs(w.raised[s.mate]) do
+    for _,v in ipairs(w.crossings[s.mate]) do
         if v.time==s.time and v.mate==s.wheel then
             local dist=(v.cell.i-s.other.i)^2+(v.cell.j-s.other.j)^2
-            if dist<best then best,closest=dist,v.cell end
+            if dist<best then best,closest=dist,v end
         end
     end
     return closest
@@ -111,7 +119,7 @@ end
 
 local function unindex(w,e)
     if next(e.lines) then return end
-    w.cells[e.key]=nil
+    w.cells[e.key],w.pending[e]=nil,nil
     local bucket=w.buckets[e.bucket]
     bucket[e.key]=nil
     if not next(bucket) then w.buckets[e.bucket]=nil end
@@ -120,13 +128,15 @@ end
 local function link(w,e,line)
     if not line.anchor then return end
     local links=w.links[line.anchor] or {}
-    links[line]=e
+    links[e]=(links[e] or 0)+1
     w.links[line.anchor]=links
 end
 
-local function queue(self,e)
-    -- Coalesce the changes while a wheel is still inside one cell.
-    self.traces.pending[e]=self.tick+200
+local function unlink(w,e,line)
+    if not line.anchor then return end
+    local links=w.links[line.anchor]
+    if links[e]==1 then links[e]=nil else links[e]=links[e]-1 end
+    if not next(links) then w.links[line.anchor]=nil end
 end
 
 -- Retain the actual stopping position even if the wheel stops just short
@@ -134,7 +144,7 @@ end
 function T:wearTail(route,wheel,node,index,width,x,z)
     local p=route.pose
     local e,l=p.entry,p.line
-    if self.traces.cells[e.key]~=e or e.lines[l.level]~=l then return end
+    if self.traces.cells[e.key]~=e or l.removed then return end
     local temp={}
     self:trackPose(temp,route,wheel,node,index,width,x,z)
     local q=temp.pose
@@ -143,41 +153,68 @@ function T:wearTail(route,wheel,node,index,width,x,z)
     if n>=32 then return end
     l[n+1],l[n+2]=mm(q.x),mm(q.z)
     p.tail=true
-    queue(self,e)
+    queue(self,e,l)
 end
 
+-- A single chronological list for each ground square. Only the pass counter
+-- can start a line. Other samples of the same wheel extend its actual path.
 local function add(self,s,anchor)
     local w,c,p=self.traces,s.cell,s.pose
     local k=T.id(c.i,c.j)
     if self.cells[k]~=c or c.edited then return end
     local e=w.cells[k]
-    local level=s.level
-    if not level and anchor then level=anchor.paint end
-    if level and level>0 and (not e or not e.lines[level]) then
+    local source=s.keep and s or anchor
+    local line
+    if source then
+        if source.cell.edited or source.cell.paint<source.level then return end
         local phys=s.wheel.physics
         local alpha=math.max(phys.trackAlpha or 0,phys.dirtAmount or 0)
-        -- A distant vehicle can have no current graphical alpha.
         if alpha<=0 then alpha=.35 end
-        local line={level=level,atlas=p.atlas,width=p.width,sign=p.sign,ux=p.ux,uz=p.uz,
-            alpha=mm(math.min(1,alpha)),run=p.run,s.x0,s.z0}
-        if anchor and c.paint<level then line.anchor=T.id(anchor.i,anchor.j) end
+        if not p.run.id then
+            w.serial=w.serial+1
+            p.run.id=w.serial
+        end
+        line={level=source.level,keep=source.keep,pass=s.pass or 0,stroke=p.run.id,
+              atlas=p.atlas,width=p.width,sign=p.sign,ux=p.ux,uz=p.uz,
+              alpha=mm(math.min(1,alpha)),run=p.run,s.x0,s.z0}
+        if anchor then line.anchor=T.id(anchor.cell.i,anchor.cell.j) end
         e=e or indexEntry(w,c.i,c.j)
-        e.lines[level]=line
+        -- When the second tire reaches light, its earlier paired lines
+        -- belong to the local path. Retain just one light slot. Otherwise
+        -- both wheels could independently remove the same history.
+        if not anchor and line.keep==T.light and #e.lines>0 then
+            for i,prior in ipairs(e.lines) do
+                unlink(w,e,prior)
+                prior.anchor=nil
+                prior.keep=i==1 and T.light or T.medium
+            end
+            line.keep=T.medium
+        end
+        e.lines[#e.lines+1]=line
         link(w,e,line)
-        self:wearChanged(e,line,true)
         queue(self,e)
+    elseif e then
+        -- Other vehicles can be on this square during the same update.
+        for i=#e.lines,1,-1 do
+            if e.lines[i].run==p.run then line=e.lines[i];break end
+        end
     end
-    if not e then return end
-    for _,line in pairs(e.lines) do
-        local n=#line
-        if line.run==p.run and n<32 and line[n-1]==s.x0 and line[n]==s.z0
-            and (s.x~=s.x0 or s.z~=s.z0) then
-            line[n+1],line[n+2]=s.x,s.z
-            queue(self,e)
-        end
-        if line.run==p.run and line[#line-1]==mm(p.x) and line[#line]==mm(p.z) then
-            p.entry,p.line=e,line
-        end
+    if not line then return end
+    local n=#line
+    if n<32 and line[n-1]==s.x0 and line[n]==s.z0 and (s.x~=s.x0 or s.z~=s.z0) then
+        line[n+1],line[n+2]=s.x,s.z
+        queue(self,e,line)
+    end
+    if line[#line-1]==mm(p.x) and line[#line]==mm(p.z) then
+        p.entry,p.line=e,line
+    end
+end
+
+local function publish(self,e)
+    local c=self.cells[e.key]
+    if c then
+        self:emit({kind=1,i=e.i,j=e.j,value=self.marks[e.key] or 0,softness=c.softness,
+                   tracks=true})
     end
 end
 
@@ -185,72 +222,106 @@ function T:finishWear()
     local w=self.traces
     if #w.samples>0 then
         for _,s in ipairs(w.samples) do
-            local anchor=not s.level and opposite(w,s)
-            if s.level or anchor or w.cells[T.id(s.cell.i,s.cell.j)] then
-                add(self,s,anchor)
-            end
+            local anchor=not s.keep and opposite(w,s)
+            if s.keep or anchor or w.cells[T.id(s.cell.i,s.cell.j)] then add(self,s,anchor) end
         end
-        w.samples,w.raised={},{}
+        w.samples,w.crossings={},{}
     end
     for e,due in pairs(w.pending) do
         if self.tick>=due then
             w.pending[e]=nil
-            local c=self.cells[e.key]
-            if c and w.cells[e.key]==e then
-                self:emit({kind=1,i=e.i,j=e.j,value=self.marks[e.key] or 0,softness=c.softness,tracks=true})
+            if w.cells[e.key]==e then
+                -- A contact without movement has no printable segment.
+                for i=#e.lines,1,-1 do
+                    local line=e.lines[i]
+                    if #line<4 then
+                        if self.tick-due<300 then
+                            w.pending[e]=due
+                        else
+                            line.removed=true
+                            unlink(w,e,line)
+                            table.remove(e.lines,i)
+                        end
+                    end
+                end
+                if not w.pending[e] then
+                    if e.redraw then
+                        self:eraseWearArea(e.i*.5,e.j*.5,.5)
+                        for _,line in ipairs(e.lines) do line.shown=nil end
+                    end
+                    self:wearChanged(e,e.redraw)
+                    if #e.lines>0 or e.redraw then publish(self,e) end
+                    e.redraw=nil
+                    unindex(w,e)
+                end
             end
         end
     end
 end
 
-local function drop(self,e,line,erase)
+-- Each slot remembers the stage required to retain it. Recovery preserves
+-- the oldest slots but puts the newest real impressions in them. This also
+-- works after a time skip, a change in wetness, or a second period of wear.
+local function trim(self,e,level,anchor)
     local w=self.traces
-    e.lines[line.level]=nil
-    if line.anchor then
-        local links=w.links[line.anchor]
-        links[line]=nil
-        if not next(links) then w.links[line.anchor]=nil end
+    local slots,remove,incomplete={},0,0
+    for _,l in ipairs(e.lines) do
+        if not anchor or l.anchor==anchor then
+            if #l<4 then
+                incomplete=incomplete+1
+            elseif level>0 and l.keep<=level then
+                slots[#slots+1]=l.keep
+            else
+                remove=remove+1
+            end
+        end
     end
+    if remove+incomplete==0 then return end
+    local survivors,slot,erase={},0,false
+    for _,l in ipairs(e.lines) do
+        if anchor and l.anchor~=anchor then
+            survivors[#survivors+1]=l
+        elseif remove>0 or #l<4 then
+            if #l>=4 then remove=remove-1 end
+            erase=erase or l.shown~=nil
+            l.removed=true
+            unlink(w,e,l)
+        else
+            slot=slot+1
+            l.keep=slots[slot]
+            survivors[#survivors+1]=l
+        end
+    end
+    e.lines=survivors
     if erase then
-        self:clearImpressions(e.i,e.j)
-        for _,v in pairs(e.lines) do v.shown=nil; self:wearChanged(e,v,false) end
+        self:eraseWearArea(e.i*.5,e.j*.5,.5)
+        for _,l in ipairs(survivors) do l.shown=nil end
     end
+    self:wearChanged(e,true)
     unindex(w,e)
-    local c=self.cells[e.key]
-    if c then
-        self:emit({kind=1,i=e.i,j=e.j,value=self.marks[e.key] or 0,softness=c.softness,tracks=true,redraw=erase})
-    end
+    if level>0 or anchor then publish(self,e) end
 end
 
--- Remove both sides of a saved pair if its supporting stage recovers.
--- When the final stage clears, Model handles the usual area erase.
 function T:trimWear(c,level)
     local w,k=self.traces,T.id(c.i,c.j)
-    local e=w.cells[k]
-    if e then
-        for n,line in pairs(e.lines) do
-            if n>level then drop(self,e,line,level>0) end
-        end
-    end
+    if w.cells[k] then trim(self,w.cells[k],level) end
     if w.links[k] then
-        for line,other in pairs(w.links[k]) do
-            if line.level>level then drop(self,other,line,not c.edited) end
-        end
+        for e in pairs(w.links[k]) do trim(self,e,level,k) end
     end
 end
 
--- One bounded, numeric string per cell on disk and on the wire. X and Z
--- are millimetres from the cell origin. No engine handles survive a reload.
+-- Format 2 stores chronological rows, including the recovery slot, original
+-- depth index and path ID. The two coordinates use local millimetres.
 function T:packWear(i,j)
     local e=self.traces.cells[T.id(i,j)]
     if not e then return "" end
     local data={}
-    for _,level in ipairs(levels) do
-        local l=e.lines[level]
-        if l and #l>=4 then
+    for _,l in ipairs(e.lines) do
+        if #l>=4 then
             local a,b=i,j
             if l.anchor then a,b=T.indices(l.anchor) end
-            local row={level,l.atlas,l.width,l.sign,l.ux,l.uz,l.alpha,math.floor(a-i),math.floor(b-j)}
+            local row={l.level,l.atlas,l.width,l.sign,l.ux,l.uz,l.alpha,math.floor(a-i),math.floor(b-j),
+                       l.keep,l.pass,l.stroke}
             for n=1,#l,2 do
                 row[#row+1]=math.floor(l[n]-500*i)
                 row[#row+1]=math.floor(l[n+1]-500*j)
@@ -261,57 +332,86 @@ function T:packWear(i,j)
     return table.concat(data,"|")
 end
 
-local function decode(data,i,j)
+local function decode(data,i,j,format)
     local lines={}
-    if #data>1024 or data:find("[^%d |%-]") then return end
+    if #data>16384 or data:find("[^%d |%-]") then return end
+    local first=format==1 and 10 or 13
     for row in data:gmatch("[^|]+") do
         local v={}
         for token in row:gmatch("%S+") do
             local n=tonumber(token)
-            if not T.finite(n) then return end
+            if not n or math.abs(n)>2147483647 then return end
             v[#v+1]=n
         end
         local n=v[1]
-        if #v<13 or #v>41 or #v%2~=1 or lines[n] or (n~=T.light and n~=T.medium and n~=T.heavy)
-            or v[2]<0 or v[3]<10 or v[3]>10000 or math.abs(v[4])~=1
-            or v[5]^2+v[6]^2>1002000 or v[7]<0 or v[7]>1000
+        if #v<first+3 or #v>first+31 or (#v-first)%2~=1 or not isLevel(n)
+            or #lines>=T.maxPasses or v[2]<0 or v[2]>=60000 or v[3]<10 or v[3]>10000
+            or math.abs(v[4])~=1 or v[5]^2+v[6]^2>1002000 or v[7]<0 or v[7]>1000
             or math.abs(v[8])>12 or math.abs(v[9])>12 then return end
         local l={level=n,atlas=v[2],width=v[3],sign=v[4],ux=v[5],uz=v[6],alpha=v[7]}
+        if format==1 then
+            if #lines>0 and lines[#lines].level>=n then return end
+            l.keep,l.pass,l.stroke=n,0,n
+        else
+            l.keep,l.pass,l.stroke=v[10],v[11],v[12]
+            if not isLevel(l.keep) or l.pass<0 or l.pass>T.maxPasses or l.stroke<1 then return end
+        end
         if v[8]~=0 or v[9]~=0 then l.anchor=T.id(i+v[8],j+v[9]) end
-        for p=10,#v,2 do
+        for p=first,#v,2 do
             if math.abs(v[p])>6500 or math.abs(v[p+1])>6500
-                or (p>10 and (v[p]-v[p-2])^2+(v[p+1]-v[p-1])^2>1000000) then return end
+                or (p>first and (v[p]-v[p-2])^2+(v[p+1]-v[p-1])^2>1000000) then return end
             l[#l+1]=500*i+v[p]
             l[#l+1]=500*j+v[p+1]
         end
-        lines[n]=l
+        lines[#lines+1]=l
     end
     return lines
 end
 
-function T:readWear(i,j,data,live,redraw)
-    local lines=decode(data,i,j)
+local function sameLine(a,b)
+    if not b or #a~=#b or a.stroke~=b.stroke or a.level~=b.level or a.keep~=b.keep
+        or a.pass~=b.pass or a.anchor~=b.anchor or a.atlas~=b.atlas or a.sign~=b.sign
+        or a.width~=b.width or a.alpha~=b.alpha or a.ux~=b.ux or a.uz~=b.uz then return false end
+    for i=1,#a do if a[i]~=b[i] then return false end end
+    return true
+end
+
+function T:readWear(i,j,data,format)
+    local redraw=false
+    local lines=decode(data,i,j,format)
     if not lines then return false end
     local w,k=self.traces,T.id(i,j)
     local c=self.cells[k]
     if self.host then
         if not c or c.kind~="wild" or not c.original or c.n==0 or c.softness==T.plantsOnly then return false end
-        for level,l in pairs(lines) do
+        for _,l in ipairs(lines) do
             local source=self.cells[l.anchor or k]
-            if not source or source.paint<level or source.kind~="wild" then return false end
+            if not source or source.paint==0 or source.kind~="wild"
+                or (format==1 and source.paint<l.level) then return false end
         end
     end
     local e=indexEntry(w,i,j)
-    if redraw then self:clearImpressions(i,j) end
-    for n,l in pairs(lines) do
-        if not redraw then
-            local prior=e.lines[n]
-            if prior then l.shown=prior.shown end
+    -- A join snapshot can follow a live append. Keep an unchanged prefix
+    -- without drawing it twice. A removal replaces the affected square once.
+    for n,prior in ipairs(e.lines) do
+        if sameLine(prior,lines[n]) then
+            lines[n]=prior
+        else
+            if prior.shown then redraw=true end
+            prior.removed=true
         end
-        if self.host then link(w,e,l) end
-        self:wearChanged(e,l,live and not redraw and not e.lines[n])
+        if self.host then unlink(w,e,prior) end
+    end
+    if redraw then self:eraseWearArea(i*.5,j*.5,.5) end
+    for _,l in ipairs(lines) do
+        if redraw then l.shown=nil end
+        if self.host then
+            w.serial=math.max(w.serial,l.stroke)
+            link(w,e,l)
+        end
     end
     e.lines=lines
+    self:wearChanged(e,redraw)
     unindex(w,e)
     return true
 end
