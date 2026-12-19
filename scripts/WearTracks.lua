@@ -56,6 +56,7 @@ function T:trackPose(route,old,wheel,node,index,width,x,z)
 end
 
 local function queue(self,e,line)
+    e.packed=nil
     -- A slow wheel can extend a line already displayed. Redraw the
     -- square once after the last change to the endpoint.
     if line and line.shown then e.redraw=true end
@@ -293,6 +294,7 @@ local function trim(self,e,level,anchor)
             survivors[#survivors+1]=l
         end
     end
+    e.packed=nil
     e.lines=survivors
     if erase then
         self:eraseWearArea(e.i*.5,e.j*.5,.5)
@@ -316,6 +318,9 @@ end
 function T:packWear(i,j)
     local e=self.traces.cells[T.id(i,j)]
     if not e then return "" end
+    -- A save and a guest snapshot can share the same immutable text.
+    -- Moving wheel tails, changed anchors and recovery invalidate it.
+    if e.packed then return e.packed end
     local data={}
     for _,l in ipairs(e.lines) do
         if #l>=4 then
@@ -330,7 +335,9 @@ function T:packWear(i,j)
             data[#data+1]=table.concat(row," ")
         end
     end
-    return table.concat(data,"|")
+    local text=table.concat(data,"|")
+    if self.host then e.packed=text end
+    return text
 end
 
 local function decode(data,i,j,format)
@@ -421,6 +428,7 @@ function T:readWear(i,j,data,format)
             link(w,e,l)
         end
     end
+    e.packed=nil
     e.lines=lines
     self:wearChanged(e,redraw)
     unindex(w,e)

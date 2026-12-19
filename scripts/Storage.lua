@@ -228,8 +228,9 @@ function T:save()
     for i,c in ipairs(self.order) do
         local key="trails.cell("..(i-1)..")"
         setXMLString(xml,key.."#kind",c.kind)
-        local lines=self:packWear(c.i,c.j)
-        if lines~="" then
+        local id=T.id(c.i,c.j)
+        local lines=self.traces.cells[id] and self:packWear(c.i,c.j)
+        if lines and lines~="" then
             setXMLString(xml,key.."#wearTracks",lines)
             recorded=recorded+1
         end
@@ -250,7 +251,7 @@ function T:save()
         if c.checkedNeighbors then setXMLInt(xml,key.."#checkedNeighbors",1) end
         if c.n>25 then setXMLInt(xml,key.."#extraPasses",c.n-25) end
         setXMLString(xml,key.."#data",table.concat({c.i,c.j,c.ground,math.min(25,c.n),c.paint,c.days,c.months,
-            savedStrength(self.marks[T.id(c.i,c.j)]),#c.patches}," "))
+            savedStrength(self.marks[id]),#c.patches}," "))
         for j,p in ipairs(c.patches) do
             local base=key..".change("..(j-1)..")"
             setXMLString(xml,base.."#layer",p.name)

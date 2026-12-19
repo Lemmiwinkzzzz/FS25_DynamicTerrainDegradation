@@ -56,6 +56,7 @@ local function extend(self,c,soil,duration,verified)
     local ok=self:paintCell(c,T.light,true,false,verified[c]==(self.paintRevision or 0))
     if ok then
         c.cover=math.max(c.cover or 0,deadline)
+        self:schedule(c)
         return true
     elseif ok==false then
         self:forgetEdit(c)
@@ -91,6 +92,7 @@ local function clearPlants(self,c,duration,cropsChecked)
     self:damage(c,true,cropsChecked)
     if #c.patches>0 then
         c.feather=due
+        self:schedule(c)
     elseif fresh then
         self:retire(c)
     end

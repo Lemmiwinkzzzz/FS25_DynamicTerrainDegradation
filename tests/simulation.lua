@@ -2348,6 +2348,28 @@ for _=1,250 do tracker:maintenance() end
 check(#tracker.order==0 and next(tracker.cells)==nil,"incremental recovery drains 1,000 cells")
 check(#traffic.env.erased==1000,"incremental recovery clears each worn square once")
 
+-- A page can be asleep while an older cell moves into it on swap removal.
+do
+    local trial=machine(true,{})
+    local t=trial.t
+    for i=1,300 do t:pass(i,0,{},false) end
+    t.months=.75
+    for i=1,299 do t:pass(i,0,{},false) end
+    local count,original=0,t.recover
+    function t:recover(c) count=count+1; return original(self,c) end
+    for _=1,40 do t:maintenance() end
+    check(count==0,"no recovery calls before the first deadline")
+    t.months=1
+    for _=1,17 do t:maintenance() end
+    t:forgetEdit(t.order[1])
+    for _=1,42 do t:maintenance() end
+    check(#t.order==298 and count==1 and not t.cells[t.id(300,0)],
+        "a transferred deadline wakes an earlier block without extra recoveries")
+    t.months=1.75
+    for _=1,80 do t:maintenance() end
+    check(#t.order==0 and count==299,"a time jump drains all remaining pages")
+end
+
 -- Wear Tracks. These nodes model two actual tires, including a lateral tire
 -- offset and an inverted right tread. The host requires no graphics system.
 do
@@ -3027,6 +3049,26 @@ do
         check(#private.clears==2 and #private.points==6 and private.points[3].z==.33,
             "a slow wheel extends a settled line and replaces its displayed endpoint once")
     end
+    do
+        local store={}
+        local trial=machine(true,store)
+        local move,pair=rig(trial,true)
+        for n=1,20 do crossing(trial,move,pair,n,false) end
+        local t=trial.t
+        assert(t:save())
+        local before=dump(t)
+        local e=t.traces.cells[t.id(-2,0)]
+        check(e.packed and t:save() and dump(machine(true,store).t)==before,
+            "repeated save reuses the same complete serialized lines")
+        idle(trial,1)
+        check(not e.packed and t:save() and sequence(machine(true,store).t,15,20),
+            "recovery invalidates the cache and saves only surviving lines")
+        local cell=trial.land(-2,0)
+        cell.layers={{[3]=255},{[3]=255},{[3]=255},{[3]=255}}
+        assert(t:save())
+        check(not machine(true,store).t.traces.cells[t.id(-2,0)],
+            "a brush edit immediately before a cached save wins")
+    end
     local tiny=machine(true,{})
     local step,pair=rig(tiny,true)
     for i=1,9 do tiny.t:pass(2,0,{},false) end
@@ -3034,7 +3076,9 @@ do
     local last=tiny.t.traces.cells[tiny.t.id(-2,0)].lines[1]
     check(#last==4 and last[4]==210 and tiny.t.cells[tiny.t.id(2,0)].n==10,
         "second wheel can trigger the pair and a short stop preserves the final point")
+    local oldText=tiny.t:packWear(-2,0)
     step(.36)
+    check(tiny.t:packWear(-2,0)~=oldText,"a moving tire invalidates a saved provisional endpoint")
     check(#last==4 and last[4]==360,"full motion replaces the provisional endpoint")
     pair[1].wheel.physics.contact=0
     step(.40)

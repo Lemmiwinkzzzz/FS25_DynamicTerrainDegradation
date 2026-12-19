@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.3.0.15"}
+DTD = {version = "0.3.0.16"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -68,6 +68,7 @@ function T:reset()
     self.cool=setmetatable({},{__mode="k"})
     self.expire={}
     self.tick,self.sweep,self.days,self.months = 0,1,0,0
+    self.deadlines,self.scanningBlock={},nil
     self.lastDay,self.lastSlice,self.readOnly = nil,0,false
     self.waited,self.editCursor=0,1
     self.net = {out={},head=1,peers=setmetatable({},{__mode="k"}),elapsed=0}
@@ -96,10 +97,22 @@ function T:advance(dt, day, length)
     end
 end
 
+-- Each block stores a conservative earliest recovery month. An earlier
+-- deadline can only prompt an extra check. Rebuild the minimum during
+-- the normal bounded sweep, without allocating a timer for every cell.
+local BLOCK=128
+function T:schedule(c)
+    if not c.slot then return end
+    local block=math.floor((c.slot-1)/BLOCK)
+    local due=math.min((c.months or self.months)+1,c.cover or math.huge,c.feather or math.huge)
+    if due<(self.deadlines[block] or math.huge) then self.deadlines[block]=due end
+end
+
 function T:insert(c)
     local k = T.id(c.i,c.j)
     c.slot = #self.order+1
     self.order[c.slot],self.cells[k]=c,c
+    self:schedule(c)
     if c.mud then self:setMud(c,c.mud) end
 end
 
@@ -120,6 +133,7 @@ function T:retire(c)
     if tail~=c and self.net.scanning then self:joinMoved(c.slot,tail) end
     self.order[c.slot],tail.slot = tail,c.slot
     self.order[#self.order] = nil
+    if tail~=c then self:schedule(tail) end
     self.cells[T.id(c.i,c.j)] = nil
 end
 
@@ -139,6 +153,7 @@ end
 
 function T:clockStamp(c)
     c.days,c.months = self.days,self.months
+    self:schedule(c)
 end
 
 function T.stage(passes,softness)
@@ -380,11 +395,32 @@ function T:maintenance()
     end
     local n = #self.order
     local quota = math.min(n,128,math.max(8,math.ceil(n/100)))
-    for _=1,quota do
-        if self.sweep>#self.order then self.sweep=1 end
-        local c=self.order[self.sweep]
-        if not c then break end
-        self:recover(c)
-        if self.order[self.sweep]==c then self.sweep=self.sweep+1 end
+    local now=self.months+1e-6
+    while quota>0 and #self.order>0 do
+        if self.sweep>#self.order then self.sweep,self.scanningBlock=1,nil end
+        local block=math.floor((self.sweep-1)/BLOCK)
+        local last=math.min((block+1)*BLOCK,#self.order)
+        if self.scanningBlock~=block and (self.deadlines[block] or 0)>now then
+            -- Advance by the same number of slots as the normal sweep.
+            local skip=math.min(quota,last-self.sweep+1)
+            self.sweep,quota=self.sweep+skip,quota-skip
+        else
+            if self.scanningBlock~=block then
+                self.scanningBlock=block
+                -- If a deadline fell mid-block, include the skipped prefix
+                -- in the next sweep before allowing this block to sleep.
+                self.deadlines[block]=(self.sweep-1)%BLOCK==0 and math.huge or 0
+            end
+            local c=self.order[self.sweep]
+            if (c.months+1<=now or (c.cover and c.cover<=now) or (c.feather and c.feather<=now))
+                and (not c.retryPaint or self.tick>=c.retryPaint) then
+                self:recover(c)
+            end
+            if self.order[self.sweep]==c then
+                self:schedule(c)
+                self.sweep=self.sweep+1
+            end
+            quota=quota-1
+        end
     end
 end

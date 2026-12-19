@@ -7,13 +7,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.15 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.16 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before you upgrade.** Version 0.3.0.15 keeps terrain format 9. It reads Wear Track format 1 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
+**Back up the save before you upgrade.** Version 0.3.0.16 keeps terrain format 9. It reads Wear Track format 1 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
 
 The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
@@ -187,6 +187,14 @@ The host log shows `[DTD] Guest sync started` and `[DTD] Guest sync complete`. T
 
 On unchanged ground, the mod checks the recorded material at four points. A different or uncertain result requires a full layer search. The host checks fewer positions in the background each frame. On a large farm, an idle area can take longer to reflect a landscaping edit in the wear records. Traffic, recovery and saving still check for edits.
 
+## Performance and save compatibility
+
+The host validates each distinct texture description once during import. It reuses saved tire line text until a crossing, endpoint change or recovery changes the record. A save still checks for landscaping edits at every recorded position. A large save can still cause a pause.
+
+The host groups up to 128 wear cells for recovery checks. It skips groups until their earliest possible recovery time. Traffic and edits can change this time. Ground checks for road renewal apply only to the current wheel calculation.
+
+Each PC prepares nearby tire lines over several updates. On a dense road, the last lines can take longer to appear. The mod retains the original lines in the save. See the [performance comparison](TESTING.md#performance-comparison-for-03016).
+
 ## Implementation and limits
 
 - The host samples tire positions on vehicles and attached equipment. Each sample covers half-metre cells. When control changes, the host starts a new path segment.
@@ -200,7 +208,7 @@ The replay system checks 16 m squares around the camera. It starts drawing when 
 
 ### Wear Track height test
 
-Version 0.3.0.12 changes the display of saved tire lines. It keeps the same recording rules, save format and multiplayer messages as 0.3.0.11. An existing road needs saved Wear Tracks for this test.
+Version 0.3.0.12 introduced the height check for saved tire lines. An existing road needs saved Wear Tracks for this test.
 
 Each PC measures the ground near its camera. For each new position the mod checks the terrain displacement collision layer from 0.5 m above the normal terrain height to 0.5 m below it. It uses the normal height if the query is unavailable or has no valid hit. The mod can check up to 16 positions per update. Overlapping lines in the same square can share a reading.
 
@@ -231,4 +239,4 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.15`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.16`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
