@@ -2395,9 +2395,10 @@ do
         end
         function system:destroyTrack(h) assert(self.handles[h]); self.handles[h]=nil end
         function system:addTrackPoint(id,x,y,z,ux,uy,uz,r,g,b,a,depth,direction,terrain,blend)
-            assert(self.handles[id] and terrain and y==0 and uy>0 and a>0 and a<=1 and depth>0)
+            assert(self.handles[id] and terrain and m.t.finite(y) and uy>0 and a>0 and a<=1 and depth>0)
+            if not m.env.CollisionFlag then assert(y==0) end
             assert(blend>=0 and blend<=1 and math.abs(direction)==1)
-            self.points[#self.points+1]={x=x,z=z,id=id,atlas=self.handles[id][2],sign=direction}
+            self.points[#self.points+1]={x=x,y=y,z=z,id=id,atlas=self.handles[id][2],sign=direction}
         end
         function system:cutTrack(h) assert(self.handles[h]);self.cuts=self.cuts+1 end
         local env=m.env
@@ -2444,7 +2445,10 @@ do
             cam.x=to
             for i=1,150 do
                 local old=#system.points
+                system.queries=0
                 m.t:replayWear(50)
+                system.peak=math.max(system.peak or 0,system.queries)
+                assert(system.queries<=16)
                 assert(not m.t.traces.failed and #system.points-old<=40)
             end
             return #system.points
@@ -2565,6 +2569,134 @@ do
         check(sequence(m.t,19,24),"second recovery removes the four oldest real crossings")
         idle(m,2)
         check(sequence(m.t,1,0),"a time skip through soil restoration clears all remaining pairs")
+    end
+    -- A saved, still-wet farm. Tire centers cross identical points nine
+    -- times. The client renderer must query each coordinate only once
+    -- per tile pass, regardless of overlap.
+    do
+        local terrain={names={"mud01","dirt","grass01","mud02","gravel","MUD"},
+            mappings={dirt={layerName="dirt"},mud={layerName="MUD"}},children={0,3}}
+        local store={}
+        local farm=machine(true,store,terrain)
+        local advance,pair=rig(farm,false)
+        for n=1,16 do crossing(farm,advance,pair,n,true) end
+        assert(farm.t:save() and sequence(farm.t,8,16))
+        local signature=dump(farm.t)
+        local function wet()
+            local m=machine(true,store,terrain)
+            m.env.g_currentMission.environment.weather={getGroundWetness=function() return 1 end}
+            m.t:update(500)
+            assert(m.t.cells[m.t.id(-2,0)].mud==0 and dump(m.t)==signature)
+            return m
+        end
+        local function probe(m,offset)
+            local sys,show=camera(m,200)
+            local p={sys=sys,show=show,calls=0,logs={},offset=offset}
+            local env=m.env
+            env.print=function(msg) p.logs[#p.logs+1]=msg end
+            env.CollisionFlag={TERRAIN_DISPLACEMENT=4096}
+            env.raycastClosest=function(x,y,z,dx,dy,dz,length,callback,obj,mask)
+                p.calls=p.calls+1
+                sys.queries=(sys.queries or 0)+1
+                if dx~=0 or dy~=-1 or dz~=0 or y~=.5 or length~=1 or mask~=4096 then
+                    p.unsafe=true
+                end
+                if p.mode=="error" then error("test query failure") end
+                if p.mode=="miss" then return 0 end
+                local hit=type(p.offset)=="function" and p.offset(x,z) or p.offset
+                local node=p.mode=="empty" and 0 or 123
+                local ny=p.mode=="backface" and -1 or 1
+                obj[callback](obj,node,x,hit,z,y-hit,0,ny,0,0,123,true)
+                return 1
+            end
+            return p
+        end
+        local function matches(sys,expected,first)
+            if #sys.points<(first or 1) then return false end
+            for i=first or 1,#sys.points do
+                local pt=sys.points[i]
+                local target=type(expected)=="function" and expected(pt.x,pt.z) or expected
+                if math.abs(pt.y-target)>1e-7 then return false end
+            end
+            return true
+        end
+        local host=wet()
+        local function slope(x,z) return x<0 and -.1-z*.1 or .08+z*.02 end
+        local p=probe(host,slope)
+        check(p.show(200)==0 and p.calls==0,"no probes for distant tire lines")
+        check(p.show(0)==72 and p.calls==16 and matches(p.sys,slope) and not p.unsafe,
+            "nine wet passes share eight height samples and one recheck on raised and depressed terrain")
+        check(#p.sys.clears==0 and p.show(0)==72 and p.calls==16,
+            "stable terrain stops sampling and adds no duplicate impressions")
+        check(table.concat(p.logs,"\n"):find("offset %-0%.148 to %+0%.090 m")~=nil,
+            "height diagnostics report the signed difference from the ordinary terrain")
+        local guest=machine(false,{},terrain)
+        local sync=wire(host,guest)
+        sync()
+        local remote=probe(guest,.13)
+        check(remote.show(0)==72 and remote.calls==16 and matches(remote.sys,.13)
+            and dump(guest.t)==signature and dump(host.t)==signature,"guest measures local height on identical host paths")
+        p.show(200)
+        p.offset=.02
+        check(p.show(0)==144 and p.calls==32 and matches(p.sys,.02,73),
+            "return to a road reads new heights without using a stale cache")
+        local late=wet()
+        local pending=probe(late,-.12)
+        pending.mode="miss"
+        late.env.getCamera=function() return {x=0,z=0} end
+        for n=1,20 do late.t:replayWear(50) end
+        check(#pending.sys.points==72 and pending.calls==8 and matches(pending.sys,0),
+            "first replay uses normal height while the displaced surface is loading")
+        pending.mode=nil
+        check(pending.show(0)==144 and matches(pending.sys,-.12,73) and #pending.sys.clears==2
+            and #late.env.erased==0 and pending.calls==16,"delayed collision height clears and redraws each changed private tile once")
+        check(pending.show(0)==144 and pending.calls==16 and dump(late.t)==signature
+            and late.t:save() and dump(wet().t)==signature,"redraw leaves the saved wet paths unchanged")
+        local slight=wet()
+        local tiny=probe(slight,0)
+        slight.env.getCamera=function() return {x=0,z=0} end
+        for n=1,20 do slight.t:replayWear(50) end
+        tiny.offset=.005
+        check(tiny.show(0)==72 and #tiny.sys.clears==0 and tiny.calls==16,
+            "five millimetres of collision noise causes no redraw")
+        for _,mode in ipairs({"miss","empty","backface","invalid","outside","error","missingFlag","missingAPI"}) do
+            local attempt=wet()
+            local test=probe(attempt,mode=="invalid" and 0/0 or mode=="outside" and .8 or .05)
+            test.mode=mode
+            if mode=="missingFlag" then attempt.env.CollisionFlag={} end
+            if mode=="missingAPI" then attempt.env.raycastClosest=nil end
+            local expected=(mode=="missingFlag" or mode=="missingAPI") and 0 or mode=="error" and 1 or 16
+            check(test.show(0)==72 and matches(test.sys,0) and test.calls==expected and not test.unsafe
+                and not attempt.t.traces.failed and dump(attempt.t)==signature,
+                "safe terrain fallback for displacement query "..mode)
+        end
+
+        local edited=wet()
+        local removed=probe(edited,.05)
+        edited.env.getCamera=function() return {x=0,z=0} end
+        for n=1,20 do edited.t:replayWear(50) end
+        edited.t:forgetEdit(edited.t.cells[edited.t.id(2,0)])
+        removed.offset=-.04
+        check(removed.show(0)==108 and not edited.t.traces.cells[edited.t.id(2,0)]
+            and removed.calls==12 and matches(removed.sys,-.04,73),
+            "an edit before the height recheck cannot restore deleted treads")
+        local empty=wet()
+        local away=probe(empty,-.05)
+        local cam=empty.env.getCamera()
+        cam.x=0
+        for n=1,20 do empty.t:replayWear(50) end
+        check(away.show(200)==72 and away.calls==8 and not next(empty.t.traces.visible),
+            "leaving during the delay cancels the pending height check")
+        local busy=machine(true,{})
+        record(busy,false,20)
+        local wide=probe(busy,slope)
+        local function inRange(x,z)
+            local y=slope(x,z)
+            return math.abs(y)<=.5 and y or 0
+        end
+        check(wide.show(0)>0 and wide.sys.peak==16 and matches(wide.sys,inRange)
+            and countsMatch(wide.sys,{5,5,1}) and not wide.unsafe and #wide.sys.clears==0,
+            "a busy road limits raycasts and preserves every tire line across updates")
     end
     local recorded={{1,0,0},{5,1,0},{5,5,1}}
     local recovered={{0,5,1},{0,0,1},{0,0,0}}

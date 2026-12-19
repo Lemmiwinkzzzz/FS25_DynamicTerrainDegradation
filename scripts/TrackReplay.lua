@@ -18,7 +18,7 @@ local function acquire(w,l)
     end
 end
 
-local function draw(self,w,id,job,skip)
+local function draw(self,w,id,job,skip,heights)
     local e,l=job.entry,job.line
     local r,g,b,blend,native=self:treadColor(e.key)
     -- There is no live wheel to supply the fallback RGB during replay.
@@ -32,7 +32,7 @@ local function draw(self,w,id,job,skip)
     local uy=math.sqrt(math.max(0,1-ux*ux-uz*uz))
     for n=skip and 3 or 1,#l,2 do
         local x,z=l[n]*.001,l[n+1]*.001
-        local y=getTerrainHeightAtWorldPos(self.world.root,x,0,z)
+        local y=heights[n]
         addTrackPoint(w.id,id,x,y,z,ux,uy,uz,r,g,b,alpha,depth,l.sign,true,blend)
     end
 end
@@ -91,21 +91,25 @@ local function replay(self,w,v)
             w.noSlot=nil
             local skip=false
             while current(w,v,j) and #j.line/2<=budget do
-                draw(self,w,id,j,skip)
+                local heights=self:wearHeights(w,v,j.line,skip)
+                if not heights then break end
+                draw(self,w,id,j,skip,heights)
                 local used=#j.line/2-(skip and 1 or 0)
                 budget=budget-used
                 w.submitted=(w.submitted or 0)+used
                 j.line.shown=v.id
                 j,skip=v.starts[j.last],true
             end
-            cutTrack(w.id,id)
+            if skip then cutTrack(w.id,id) end
             if current(w,v,j) then
                 v.resume=j
+                break
             end
         end
     end
     if not v.resume and not v.jobs[v.index] then
         v.jobs,v.starts=nil,nil
+        self:finishWearHeights(w,v)
     end
 end
 
@@ -113,6 +117,7 @@ local function update(self,w,dt)
     if not getCamera or not getTerrainHeightAtWorldPos then return end
     if not next(w.buckets) and not next(w.visible) then return end
     if not self:openWearRenderer() then return end
+    self:beginWearHeights(w,dt)
     w.wait=(w.wait or 0)-dt
     if w.wait>0 then return end
     local camera=getCamera()
@@ -127,7 +132,7 @@ local function update(self,w,dt)
             w.visible[b]=nil
         end
     end
-    local selected,nearest
+    local selected,nearest,review,closest
     for i=math.floor((x-RANGE)/16),math.floor((x+RANGE)/16) do
         for j=math.floor((z-RANGE)/16),math.floor((z+RANGE)/16) do
             local key=T.id(i,j)
@@ -140,16 +145,21 @@ local function update(self,w,dt)
                         v={key=key,id={},x=bx,z=bz,dirty=true}
                         w.visible[key]=v
                     end
-                    if (v.jobs or v.dirty) and (not nearest or d<nearest) then
-                        nearest,selected=d,v
+                    if v.jobs or v.dirty then
+                        if not nearest or d<nearest then nearest,selected=d,v end
+                    elseif v.checkAt and w.probe.clock>=v.checkAt and (not closest or d<closest) then
+                        closest,review=d,v
                     end
                 end
             end
         end
     end
-    if selected then
-        replay(self,w,selected)
-    else
+    -- Recheck another settled tile with the remaining samples. This
+    -- shares the update limit even while a guest receives more roads.
+    if selected then replay(self,w,selected) end
+    if review and w.probe.remaining>0 then
+        self:recheckWearHeights(w,review)
+    elseif not selected then
         if w.submitted and not w.reported and not next(w.pending) then
             print(string.format("[DTD] Wear Tracks. First nearby replay finished. %d points submitted.",w.submitted))
             w.reported=true
