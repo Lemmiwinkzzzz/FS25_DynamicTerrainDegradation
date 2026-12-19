@@ -369,6 +369,16 @@ local function decode(data,i,j,format)
     return lines
 end
 
+-- The guest already has a verified prefix. Decode only the new rows.
+function T:appendWear(e,data)
+    if self.host then return false end
+    local lines=decode(data,e.i,e.j,2)
+    if not lines or #lines==0 or #e.lines+#lines>T.maxPasses then return false end
+    for _,line in ipairs(lines) do e.lines[#e.lines+1]=line end
+    self:wearChanged(e,false)
+    return true
+end
+
 local function sameLine(a,b)
     if not b or #a~=#b or a.stroke~=b.stroke or a.level~=b.level or a.keep~=b.keep
         or a.pass~=b.pass or a.anchor~=b.anchor or a.atlas~=b.atlas or a.sign~=b.sign

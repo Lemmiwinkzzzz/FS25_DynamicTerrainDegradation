@@ -2769,6 +2769,76 @@ do
         local fresh=machine(true,{}).t
         check(not fresh:readData(xml),"reject an invalid texture after repeated valid ones")
     end
+    do
+        local host,guest=machine(true,{}),machine(false,{})
+        local move,pair=rig(host,false)
+        local h,g=host.t,guest.t
+        stream(host.env);stream(guest.env)
+        local peer={getIsServer=client.getIsServer}
+        local srv={getIsServer=server.getIsServer}
+        local requests,full,appends=0,0,0
+        local drop,duplicate=false,false
+        local function deliver(event)
+            local s={}
+            event:writeStream(s,peer)
+            guest.env.DTDFrameEvent.emptyNew():readStream(s,srv)
+            assert(#s==0)
+        end
+        function peer:sendEvent(event) deliver(event) end
+        function srv:sendEvent(event)
+            local s={}
+            event:writeStream(s,srv)
+            host.env.DTDWearRequestEvent.emptyNew():readStream(s,peer)
+            requests=requests+1
+            assert(#s==0)
+        end
+        guest.env.g_client={getServerConnection=function()return srv end}
+        host.env.g_server.broadcastEvent=function(_,event)
+            local delta=false
+            for _,v in ipairs(event.items)do
+                if v.base then
+                    delta=true
+                    appends=appends+1
+                    assert(not v.tracks:find("|",1,true))
+                elseif v.tracks then full=full+1 end
+            end
+            if delta and drop then return end
+            deliver(event)
+            if duplicate and delta then deliver(event) end
+        end
+        host.env.DTDJoinEvent.emptyNew():run(peer)
+        local function drain()
+            repeat h:network(60) until #h.net.out==0 and not h.net.peers[peer].keys
+        end
+        drain()
+        for n=1,10 do crossing(host,move,pair,n,false);drain() end
+        check(full==2 and appends==0 and dump(h)==dump(g),"first live crossing uses a complete record")
+        duplicate=true
+        crossing(host,move,pair,11,false);drain()
+        check(appends==2 and dump(h)==dump(g) and not g.net.repairs,"duplicate append is idempotent")
+        duplicate,drop=false,true
+        crossing(host,move,pair,12,false);drain()
+        drop=false
+        crossing(host,move,pair,13,false);drain()
+        check(dump(h)~=dump(g) and g.net.repairs and next(g.net.repairs),"missing revision queues a correction")
+        for i=1,3 do g:network(60);g:network(60);h:network(60) end
+        check(requests==2 and dump(h)==dump(g),"request only the two missing cells with one request outstanding")
+        local late=machine(false,{})
+        local join=wire(host,late)
+        local broadcast=host.env.g_server.broadcastEvent
+        host.env.g_server.broadcastEvent=function(s,event) deliver(event);broadcast(s,event) end
+        crossing(host,move,pair,14,false);join()
+        check(dump(h)==dump(g) and dump(h)==dump(late.t),"snapshot during live traffic matches both guests")
+        for n=15,20 do crossing(host,move,pair,n,false);join() end
+        idle(host,1);join()
+        check(dump(h)==dump(g) and dump(h)==dump(late.t) and sequence(g,15,20),
+            "full recovery correction preserves the newest rows on both guests")
+        local o=host.land(-2,0)
+        o.layers={{[3]=255},{[3]=255},{[3]=255},{[3]=255}}
+        h:checkEdit(h.cells[h.id(-2,0)]);join()
+        check(not g.traces.cells[g.id(-2,0)] and dump(h)==dump(g) and dump(h)==dump(late.t),
+            "landscaping clears the same saved tire lines on both guests")
+    end
     local recorded={{1,0,0},{5,1,0},{5,5,1}}
     local recovered={{0,5,1},{0,0,1},{0,0,0}}
     for level,threshold in ipairs({10,15,20}) do

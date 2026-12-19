@@ -96,6 +96,98 @@ local function frame(items)
     return event
 end
 
+-- Revisions are local to a host session. A full payload replaces any old
+-- history. Only a strict extension of the last complete rows can be appended.
+local function payload(self,k,snapshot)
+    local e=self.traces.cells[k]
+    if not e then return "",0 end
+    local data=self:packWear(e.i,e.j)
+    local previous,base=e.sentData,e.sentVersion
+    if data~=previous then
+        self.net.serial=(self.net.serial or 0)%2147483647+1
+        e.sentVersion,e.sentData=self.net.serial,data
+        -- A snapshot may include an update still in the broadcast queue.
+        -- The other guests must also receive a complete copy in that case.
+        if snapshot then e.fullNext=true end
+    end
+    if not snapshot then
+        local full=e.fullNext or self.net.joining
+        e.fullNext=nil
+        if not full and previous and #previous>0 and #data>#previous
+            and data:sub(1,#previous+1)==previous.."|" then
+            return data:sub(#previous+2),e.sentVersion,base
+        end
+    end
+    return data,e.sentVersion
+end
+
+-- Guests can request a fresh copy of one position. The request contains
+-- only coordinates. The host always looks up its own state.
+DTDWearRequestEvent={}
+local repairMT=Class(DTDWearRequestEvent,Event)
+InitEventClass(DTDWearRequestEvent,"DTDWearRequestEvent")
+function DTDWearRequestEvent.emptyNew() return Event.new(repairMT) end
+function DTDWearRequestEvent:writeStream(s,connection)
+    streamWriteInt32(s,self.i)
+    streamWriteInt32(s,self.j)
+end
+function DTDWearRequestEvent:readStream(s,connection)
+    self.i,self.j=streamReadInt32(s),streamReadInt32(s)
+    self:run(connection)
+end
+function DTDWearRequestEvent:run(connection)
+    if not T.active or not T.host or connection:getIsServer() then return end
+    local peer=T.net.peers[connection]
+    if not peer or peer.repair or math.abs(self.i)>=120000 or math.abs(self.j)>=120000 then return end
+    peer.repair={i=self.i,j=self.j}
+end
+
+local function sendRepair(self,peer,connection)
+    local v=peer.repair
+    peer.repair=nil
+    local k=T.id(v.i,v.j)
+    local c=self.cells[k]
+    if c and self:checkEdit(c) then c=nil end
+    v.kind,v.value,v.softness=1,self.marks[k] or 0,c and c.softness
+    v.tracks,v.version=payload(self,k,true)
+    connection:sendEvent(frame({v}))
+end
+
+local function requestRepair(net)
+    if not net.repairs or not g_client then return end
+    if net.waiting and net.elapsed<net.retryAt then return end
+    local k=next(net.repairs)
+    if not k then net.repairs=nil; return end
+    local connection=g_client:getServerConnection()
+    if not connection then return end
+    local event=DTDWearRequestEvent.emptyNew()
+    event.i,event.j=T.indices(k)
+    net.waiting,net.retryAt=k,net.elapsed+2000
+    connection:sendEvent(event)
+end
+
+local function repaired(net,k)
+    if net.repairs then net.repairs[k]=nil end
+    if net.waiting==k then net.waiting=nil end
+end
+
+local function receiveTracks(v,k)
+    local e=T.traces.cells[k]
+    if v.base then
+        if e and e.remoteVersion==v.version then return end
+        if not e or e.remoteVersion~=v.base or not T:appendWear(e,v.tracks) then
+            T.net.repairs=T.net.repairs or {}
+            T.net.repairs[k]=true
+            return
+        end
+    else
+        if not T:readWear(v.i,v.j,v.tracks,2) then return end
+        e=T.traces.cells[k]
+    end
+    if e then e.remoteVersion=v.version end
+    repaired(T.net,k)
+end
+
 function T:sendWeather()
     local event=DTDFrameEvent.emptyNew()
     event.weatherOnly=true
@@ -131,6 +223,9 @@ function DTDFrameEvent:writeStream(s,connection)
             streamWriteUIntN(s,v.value,8)
             streamWriteBool(s,v.tracks~=nil)
             if v.tracks then
+                streamWriteInt32(s,v.version or 0)
+                streamWriteBool(s,v.base~=nil)
+                if v.base then streamWriteInt32(s,v.base) end
                 streamWriteUIntN(s,math.ceil(#v.tracks/CHUNK),5)
                 for first=1,#v.tracks,CHUNK do
                     streamWriteString(s,v.tracks:sub(first,first+CHUNK-1))
@@ -182,6 +277,8 @@ function DTDFrameEvent:readStream(s,connection)
         elseif v.kind==1 then
             v.value=streamReadUIntN(s,8)
             if streamReadBool(s) then
+                v.version=streamReadInt32(s)
+                if streamReadBool(s) then v.base=streamReadInt32(s) end
                 local parts={}
                 for part=1,streamReadUIntN(s,5) do parts[part]=streamReadString(s) end
                 v.tracks=table.concat(parts)
@@ -213,16 +310,18 @@ function DTDFrameEvent:run(connection)
         if v.kind==0 then
             -- Live recovery only. Never replay an erase in a join snapshot.
             if T.traces.cells[T.id(v.i,v.j)] then T:readWear(v.i,v.j,"") end
+            repaired(T.net,T.id(v.i,v.j))
             T:eraseTracks(v.i,v.j)
         elseif v.kind==1 then
             local k=T.id(v.i,v.j)
             T.marks[k]=v.value>0 and v.value or nil
             T.remoteColors[k],T.remoteMud[k]=v.colors,v.mud
             T.remoteSoftness[k]=v.softness
-            if v.value==0 and T.traces.cells[k] then
-                T:readWear(v.i,v.j,"")
+            if v.value==0 then
+                if T.traces.cells[k] then T:readWear(v.i,v.j,"") end
+                repaired(T.net,k)
             elseif type(v.tracks)=="string" then
-                T:readWear(v.i,v.j,v.tracks,2)
+                receiveTracks(v,k)
             end
         elseif v.kind==2 then
             if T:ground(v.i,v.j)==v.ground then T:transition(v,v.patch,v.reverse) end
@@ -277,9 +376,12 @@ local function snapshot(self,connection,peer,budget)
                 if not resume then
                     local count=self.marks[k]
                     if count then
-                        local data=self.traces.cells[k] and self:packWear(c.i,c.j)
-                        if data then bytes=bytes+#data end
-                        batch[#batch+1]={kind=1,i=c.i,j=c.j,value=count,softness=c.softness,tracks=data}
+                        local item={kind=1,i=c.i,j=c.j,value=count,softness=c.softness}
+                        if self.traces.cells[k] then
+                            item.tracks,item.version=payload(self,k,true)
+                            bytes=bytes+#item.tracks
+                        end
+                        batch[#batch+1]=item
                     end
                     if c.lastPaint~=c.original then
                         local texture=self:currentTexture(c,observed)
@@ -320,15 +422,20 @@ local function syncGuests(self,dt)
     local net=self.net
     net.clock=(net.clock or 0)+dt
     net.scanning=false
-    local selected,target
+    local selected,target,repair,recipient
     for connection,peer in pairs(net.peers) do
         if connection.getIsConnected and not connection:getIsConnected() then
             net.peers[connection]=nil
-        elseif peer.keys then
-            if peer.scan then net.scanning=true end
-            if not selected or peer.turn<selected.turn then selected,target=peer,connection end
+        else
+            if peer.repair and not repair then repair,recipient=peer,connection end
+            if peer.keys then
+                if peer.scan then net.scanning=true end
+                if not selected or peer.turn<selected.turn then selected,target=peer,connection end
+            end
         end
     end
+    net.joining=selected~=nil
+    if repair then sendRepair(self,repair,recipient) end
     if selected then
         net.turn=(net.turn or 0)+1
         selected.turn=net.turn
@@ -341,6 +448,7 @@ function T:network(dt)
     local net=self.net
     net.elapsed=net.elapsed+dt
     if not self.host then
+        if self.synced then requestRepair(net) end
         if not self.synced and (not net.asked or net.elapsed-net.asked>5000) and g_client then
             local connection=g_client:getServerConnection()
             if connection then
@@ -376,7 +484,7 @@ function T:network(dt)
         end
         if not source or not source.edited then
             if change.tracks then
-                change.tracks=self:packWear(change.i,change.j)
+                change.tracks,change.version,change.base=payload(self,T.id(change.i,change.j),false)
                 bytes=bytes+#change.tracks
             end
             items[#items+1]=change
