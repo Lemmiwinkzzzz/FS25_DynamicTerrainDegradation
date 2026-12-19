@@ -2,6 +2,7 @@
 local T=DTD
 local RANGE,EXIT=64,88
 local MAX_POINTS,MAX_HANDLES=40,16
+local MAX_VISITS=256
 
 -- Keep a small pool of disconnected strips. Never borrow a vehicle's ID.
 local function acquire(w,l)
@@ -38,45 +39,78 @@ local function draw(self,w,id,job,skip,heights)
 end
 
 local function endpoint(l,i)
-    return table.concat({l.stroke,l.atlas,l.width,l.sign,l[i],l[i+1]},"/")
+    return string.format("%d/%d/%d/%d/%d/%d",l.stroke,l.atlas,l.width,l.sign,l[i],l[i+1])
 end
 
--- Match exact millimetre endpoints only. Never draw a straight connector
--- over a missing square, across an edit, or between different treads.
+-- Snapshot references only (at most 32 x 32 cells). A join, a brush edit
+-- or a moving tire can change the live bucket between updates.
+local function begin(w,v)
+    local entries={}
+    for _,e in pairs(v.dirty and w.buckets[v.key] or v.changes) do
+        entries[#entries+1]=e
+    end
+    v.dirty,v.changes=false,nil
+    v.build={entries=entries,cell=1,slot=1,starts={},ends={}}
+    v.jobs,v.index,v.cycles={},1,false
+end
+
+-- Link exact millimetre endpoints as they arrive. Drop both search tables
+-- before drawing. A separate list of sorted jobs is unnecessary.
 local function prepare(w,v)
-    local bucket=w.buckets[v.key]
-    local jobs,starts,ends={},{},{}
-    for _,e in pairs(bucket) do
-        for slot,l in ipairs(e.lines) do
-            if #l>=4 and l.shown~=v.id and not w.pending[e] then
-                local a,b=endpoint(l,1),endpoint(l,#l-1)
-                local j={entry=e,line=l,first=a,last=b,slot=slot}
-                jobs[#jobs+1],starts[a],ends[b]=j,j,j
+    local b=v.build
+    for _=1,MAX_VISITS do
+        local e=b.entries[b.cell]
+        if not e then
+            v.build=nil
+            return true
+        end
+        local l=e.lines[b.slot]
+        if not l or w.pending[e] or w.cells[e.key]~=e then
+            b.cell,b.slot=b.cell+1,1
+        else
+            if #l>=4 and l.shown~=v.id then
+                local first,last=endpoint(l,1),endpoint(l,#l-1)
+                local prev=b.ends[first]
+                local job={entry=e,line=l,slot=b.slot,revision=e.revision,follow=b.starts[last]}
+                if prev then prev.follow,job.connected=job,true end
+                if job.follow then job.follow.connected=true end
+                v.jobs[#v.jobs+1]=job
+                b.starts[first],b.ends[last]=job,job
             end
+            b.slot=b.slot+1
         end
     end
-    local order={}
-    for _,j in ipairs(jobs) do
-        if not ends[j.first] then order[#order+1]=j end
-    end
-    -- Include cycles and isolated pieces. Drawn sections are skipped.
-    for _,j in ipairs(jobs) do order[#order+1]=j end
-    v.jobs,v.starts,v.index,v.dirty=order,starts,1,false
 end
 
 local function current(w,v,j)
     if not j or j.line.shown==v.id then return false end
     local e=j.entry
-    return w.cells[e.key]==e and e.lines[j.slot]==j.line
+    return w.cells[e.key]==e and e.lines[j.slot]==j.line and e.revision==j.revision and not w.pending[e]
 end
 
 local function replay(self,w,v)
-    if not v.jobs then prepare(w,v) end
-    local budget=MAX_POINTS
-    while budget>=16 and (v.resume or v.jobs[v.index]) do
-        local j=v.resume or v.jobs[v.index]
-        if not v.resume then v.index=v.index+1 end
+    if not v.jobs then begin(w,v) end
+    if v.build and not prepare(w,v) then return end
+    local budget,visits=MAX_POINTS,MAX_VISITS
+    while budget>=16 and visits>0 do
+        visits=visits-1
+        local j=v.resume
         v.resume=nil
+        if not j then
+            j=v.jobs[v.index]
+            if not j then
+                -- A closed loop can have no start. Check any remaining jobs.
+                if v.cycles then
+                    v.jobs=nil
+                    self:finishWearHeights(w,v)
+                    return
+                end
+                v.index,v.cycles=1,true
+            else
+                v.index=v.index+1
+                if not v.cycles and j.connected then j=nil end
+            end
+        end
         if current(w,v,j) then
             local id=acquire(w,j.line)
             if id==nil then
@@ -98,7 +132,7 @@ local function replay(self,w,v)
                 budget=budget-used
                 w.submitted=(w.submitted or 0)+used
                 j.line.shown=v.id
-                j,skip=v.starts[j.last],true
+                j,skip=j.follow,true
             end
             if skip then cutTrack(w.id,id) end
             if current(w,v,j) then
@@ -106,10 +140,6 @@ local function replay(self,w,v)
                 break
             end
         end
-    end
-    if not v.resume and not v.jobs[v.index] then
-        v.jobs,v.starts=nil,nil
-        self:finishWearHeights(w,v)
     end
 end
 
@@ -145,7 +175,7 @@ local function update(self,w,dt)
                         v={key=key,id={},x=bx,z=bz,dirty=true}
                         w.visible[key]=v
                     end
-                    if v.jobs or v.dirty then
+                    if v.jobs or v.dirty or v.changes then
                         if not nearest or d<nearest then nearest,selected=d,v end
                     elseif v.checkAt and w.probe.clock>=v.checkAt and (not closest or d<closest) then
                         closest,review=d,v
@@ -171,9 +201,11 @@ end
 -- Wait for the wheel to leave the cell before presenting its final path.
 function T:wearChanged(e,restart)
     local v=self.traces.visible[e.bucket]
-    if v then
-        if restart then v.jobs,v.starts,v.resume=nil,nil,nil end
-        v.dirty=true
+    if v and not v.dirty then
+        -- Invalidate obsolete links without restarting the other cells.
+        if restart then e.revision=(e.revision or 0)+1 end
+        v.changes=v.changes or {}
+        v.changes[e.key]=e
     end
 end
 

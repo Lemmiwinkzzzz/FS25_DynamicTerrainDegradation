@@ -59,6 +59,15 @@ function T:readData(xml)
     self.days,self.months=clock[1],clock[2]
     local size=getXMLInt(xml,"trails#size")
     if not validInt(size,0,10000000) then return false end
+    -- A layer number is meaningful only for this map. Keep the cache local
+    -- to this import. Never reuse a result when checking a live brush edit.
+    local validated={}
+    local function validTexture(text)
+        if validated[text] then return true end
+        if not self:validTexture(text) then return false end
+        validated[text]=true
+        return true
+    end
     for idx=0,size-1 do
         local key="trails.cell("..idx..")"
         local v=tuple(xml,key.."#data",9)
@@ -83,10 +92,10 @@ function T:readData(xml)
             c.lastPaint=getXMLString(xml,key.."#lastPaint")
             c.unconfirmed=getXMLString(xml,key.."#unconfirmed")
             c.legacyPaint=getXMLInt(xml,key.."#legacyPaint")==1
-            if c.unconfirmed and not self:validTexture(c.unconfirmed) then return false end
+            if c.unconfirmed and not validTexture(c.unconfirmed) then return false end
             if c.original or c.lastPaint or c.unconfirmed then
-                if kind~="wild" or c.legacyPaint or not self:validTexture(c.original)
-                    or not self:validTexture(c.lastPaint) then return false end
+                if kind~="wild" or c.legacyPaint or not validTexture(c.original)
+                    or not validTexture(c.lastPaint) then return false end
             elseif c.paint>0 and not c.legacyPaint then return false end
             if kind=="wild" and format>=7 then
                 if format>=8 then

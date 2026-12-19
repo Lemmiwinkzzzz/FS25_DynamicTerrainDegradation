@@ -59,6 +59,7 @@ local function queue(self,e,line)
     -- A slow wheel can extend a line already displayed. Redraw the
     -- square once after the last change to the endpoint.
     if line and line.shown then e.redraw=true end
+    if not self.traces.pending[e] then e.revision=(e.revision or 0)+1 end
     self.traces.pending[e]=self.tick+200
 end
 

@@ -2698,6 +2698,54 @@ do
             and countsMatch(wide.sys,{5,5,1}) and not wide.unsafe and #wide.sys.clears==0,
             "a busy road limits raycasts and preserves every tire line across updates")
     end
+    do
+        local trial=machine(false,{})
+        local t=trial.t
+        local sys,show=camera(trial,0)
+        local function path(id)
+            return "32 0 400 1 0 0 450 0 0 32 10 "..id.." 100 100 100 300"
+        end
+        for i=0,15 do
+            for j=0,23 do assert(t:readWear(i,j,path(i*32+j+1),2)) end
+        end
+        t:replayWear(50)
+        local v=t.traces.visible[0]
+        check(v and v.build and #v.jobs<=256 and #sys.points==0,"large tile yields during preparation")
+        assert(t:readWear(0,0,"",2))
+        assert(t:readWear(1,1,path(34).."|"..path(600),2))
+        check(show(0)==768 and sys.cuts==384,"edit and append during preparation preserve every surviving line once")
+        assert(t:readWear(1,1,path(34).."|"..path(600).."|"..path(601),2))
+        check(show(0)==770 and show(0)==770,"new line on a settled tile draws once")
+        show(200)
+        sys.points={}
+        check(show(0)==770,"camera return draws the updated tile")
+    end
+    do
+        local trial=machine(false,{})
+        local t=trial.t
+        local sys,show=camera(trial,0)
+        local a="32 0 400 1 0 0 450 0 0 32 10 1 "
+        assert(t:readWear(0,0,a.."100 100 600 100",2))
+        assert(t:readWear(1,0,a.."100 100 -400 100",2))
+        check(show(0)==3 and sys.cuts==1,"closed loop without a start draws exactly once")
+    end
+    do
+        local data={}
+        local trial=machine(true,data)
+        for i=1,20 do trial.t:pass(i,0,{},false) end
+        assert(trial.t:save())
+        local t=machine(true,{}).t
+        local valid,calls=t.validTexture,0
+        function t:validTexture(text)
+            calls=calls+1
+            return valid(self,text)
+        end
+        local xml=data[file]
+        check(t:readData(xml) and #t.order==20 and calls==1,"validate repeated texture text once per import")
+        xml["trails.cell(19)#lastPaint"]="99999:255"
+        local fresh=machine(true,{}).t
+        check(not fresh:readData(xml),"reject an invalid texture after repeated valid ones")
+    end
     local recorded={{1,0,0},{5,1,0},{5,5,1}}
     local recovered={{0,5,1},{0,0,1},{0,0,0}}
     for level,threshold in ipairs({10,15,20}) do
