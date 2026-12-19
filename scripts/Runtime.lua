@@ -133,7 +133,7 @@ end
 
 -- Rasterize the path of each actual tire, including dual and trailer wheels.
 -- Break the segment after teleporting, lifting a wheel or changing drivers.
-function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair,wheel,index)
+function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair,wheel,index,vehicle)
     if not T.finite(x) or not T.finite(z) then return end
     local old=self.routes[node]
     local distance=old and math.sqrt((x-old.x)^2+(z-old.z)^2) or 0
@@ -148,6 +148,7 @@ function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair,wheel,index)
     end
     self.routes[node]={x=x,z=z,time=self.tick,root=root,allow=allow,ai=ai}
     local route=self.routes[node]
+    if vehicle then pair=axle(vehicle,wheel,x,z,dx,dz) end
     local canTrack=wheel and wheel.effects and wheel.effects.hasTireTracks
     local steps=join and math.max(1,math.ceil(distance/.33)) or 1
     local bands=math.max(1,math.ceil(math.min(width,4)/.5))
@@ -214,8 +215,7 @@ function T:wheel(wd,allow)
     for index,n in ipairs(wd.destructionNodes or {}) do
         if n.node then
             local x,_,z=getWorldTranslation(n.node)
-            local pair=axle(v,wheel,x,z,dx/d,dz/d)
-            self:trace(n,root,x,z,dx/d,dz/d,n.width or wheel.physics.width or .5,allowCrop,ai,pair,wheel,index)
+            self:trace(n,root,x,z,dx/d,dz/d,n.width or wheel.physics.width or .5,allowCrop,ai,nil,wheel,index,v)
         end
     end
 end

@@ -104,6 +104,17 @@ function T:surface(x,z)
 end
 
 local corners={{.03,.03},{.47,.03},{.03,.47},{.47,.47}}
+-- A road renewal can reuse the center, corners and field density just
+-- checked for the same cell. Always check all four paint positions.
+function T:brushSurface(i,j,softness)
+    for _,p in ipairs(T.brushOffsets) do
+        local neighbor,value=self:surface(i*.5+p[1],j*.5+p[2])
+        if neighbor~=-1 then return end
+        if value==T.plantsOnly then softness=T.plantsOnly end
+    end
+    return -1,softness
+end
+
 function T:ground(i,j,checkBrush)
     local x,z=i*.5,j*.5
     local g,softness=self:surface(x+.25,z+.25)
@@ -119,11 +130,7 @@ function T:ground(i,j,checkBrush)
     end
     -- Include the brush footprint when starting a path and before writes.
     if checkBrush and g==-1 then
-        for _,p in ipairs(T.brushOffsets) do
-            local neighbor,value=self:surface(x+p[1],z+p[2])
-            if neighbor~=g then return end
-            if value==T.plantsOnly then softness=T.plantsOnly end
-        end
+        return self:brushSurface(i,j,softness)
     end
     return g,softness
 end
@@ -186,6 +193,7 @@ function T:classify(i,j,old,allowCrop)
             -- remain eligible even when the surrounding terrain cannot wear.
             if softness==T.plantsOnly and not present(w.grass,c) and not present(w.deco,c) then return end
             if present(w.crops,c) then return end
+            return g,"wild","",false,softness,true
         end
         return g,"wild","",false,softness
     end
@@ -285,10 +293,10 @@ local function adjacent(self,c,r,state)
     end
 end
 
-function T:damage(c,indirect)
+function T:damage(c,indirect,cropsChecked)
     local w=self.world
     if c.kind=="wild" then
-        if present(w.crops,c) then return end
+        if not cropsChecked and present(w.crops,c) then return end
         for _,r in ipairs(w.grass) do damagePart(self,r,c,0) end
         local start=c.checkedNeighbors and #c.patches+1 or 1
         for _,r in ipairs(w.deco) do damagePart(self,r,c,0) end

@@ -24,26 +24,36 @@ end
 
 -- An indirect change can share a record with real wheel passes. Never
 -- increment that counter or give an untouched position an enhanced tread.
-function T:indirect(i,j)
+function T:indirect(i,j,verified)
     local c=self.cells[T.id(i,j)]
     if c and c.kind~="wild" then return end
-    if c and self:checkEdit(c) then return end
-    local _,kind,_,_,softness=self:classify(i,j,c,false)
+    local observed
+    if c then
+        local edited
+        edited,observed=self:checkEdit(c)
+        if edited then return end
+    end
+    local _,kind,_,_,softness,cropsChecked=self:classify(i,j,c,false)
     if kind~="wild" then return end
-    if c then return c end
+    if c then
+        if verified and observed and observed==c.lastPaint and softness~=T.plantsOnly then
+            verified[c]=self.paintRevision or 0
+        end
+        return c
+    end
     c={i=i,j=j,ground=-1,kind="wild",fruit="",n=0,paint=0,softness=softness,patches={}}
     local valid,original=self:inspectTexture(c)
     if valid then self:capture(c,original) end
     self:clockStamp(c)
-    return c
+    return c,cropsChecked
 end
 
-local function extend(self,c,soil,duration)
+local function extend(self,c,soil,duration,verified)
     local deadline=self.months+duration
     if c.cover and c.cover>=deadline and not self:needsMud(c) then return true end
     if not c.slot then self:insert(c) end
     c.soil=c.soil or soil
-    local ok=self:paintCell(c,T.light,true)
+    local ok=self:paintCell(c,T.light,true,false,verified[c]==(self.paintRevision or 0))
     if ok then
         c.cover=math.max(c.cover or 0,deadline)
         return true
@@ -70,7 +80,7 @@ function T.plantRank(i,j)
     return (h*h%prime)/prime
 end
 
-local function clearPlants(self,c,duration)
+local function clearPlants(self,c,duration,cropsChecked)
     local due=self.months+duration
     if c.feather and c.feather>self.months+1e-6 then
         c.feather=math.max(c.feather,due)
@@ -78,7 +88,7 @@ local function clearPlants(self,c,duration)
     end
     local fresh=not c.slot
     if fresh then self:insert(c) end
-    self:damage(c,true)
+    self:damage(c,true,cropsChecked)
     if #c.patches>0 then
         c.feather=due
     elseif fresh then
@@ -100,7 +110,7 @@ function T:road(root,a,b,ax,az,bx,bz,widthA,widthB)
     -- Keep the direction stable if callbacks swap order.
     local soil=T.id(a.i,a.j)<T.id(b.i,b.j) and a.soil or b.soil
     local amount=math.min(progress(a),progress(b))
-    local seen,center,plants={},{},{}
+    local seen,center,plants,verified={},{},{},{}
     local function tileKey(i,j) return T.id(self:tile(i,j)) end
     seen[tileKey(a.i,a.j)],seen[tileKey(b.i,b.j)]=true,true
     local function position(distance)
@@ -112,7 +122,7 @@ function T:road(root,a,b,ax,az,bx,bz,widthA,widthB)
         if seen[k] then return true end
         seen[k]=true
         if (self.cool[root][T.id(i,j)] or 0)>self.tick then return true end
-        local c=self:indirect(i,j)
+        local c=self:indirect(i,j,verified)
         if not c or not c.original or c.legacyPaint or c.softness==T.plantsOnly then return false end
         seen[k]=c
         return c
@@ -126,17 +136,19 @@ function T:road(root,a,b,ax,az,bx,bz,widthA,widthB)
         plants[k]=true
         local rank=T.plantRank(i,j)
         if rank>=amount-(side and .5 or 0) then return end
+        local cropsChecked
         local c=seen[tileKey(i,j)]
         if not c or c==true or c.i~=i or c.j~=j then
             if self.world.span==1 then return end
-            c=self:indirect(i,j)
+            -- Only this immediate, read-only path can reuse the crop scan.
+            c,cropsChecked=self:indirect(i,j)
             if not c or not c.original or c.legacyPaint or c.softness==T.plantsOnly
                 or not self:sharedPaint(c,true) then return end
         elseif c.edited or not c.cover or c.cover<=self.months then
             return
         end
         -- On recovery, heavy becomes medium, leaving the first half clear.
-        clearPlants(self,c,not side and stage==T.heavy and rank<.5 and 2 or 1)
+        clearPlants(self,c,not side and stage==T.heavy and rank<.5 and 2 or 1,cropsChecked)
     end
     local steps=math.ceil(length/.25)
     for step=1,steps-1 do
@@ -144,7 +156,7 @@ function T:road(root,a,b,ax,az,bx,bz,widthA,widthB)
         if not c then return end
         if c~=true then center[#center+1]=c end
     end
-    for _,c in ipairs(center) do extend(self,c,soil,stage==T.heavy and 2 or 1) end
+    for _,c in ipairs(center) do extend(self,c,soil,stage==T.heavy and 2 or 1,verified) end
     for step=1,steps-1 do vegetation(length*step/steps,false) end
     if stage==T.heavy then
         local function shoulder(x,z,dir,width)
@@ -158,7 +170,7 @@ function T:road(root,a,b,ax,az,bx,bz,widthA,widthB)
             if u==i and v==j then return end
             local distance=dir<0 and -d or length+d
             local c=at(distance)
-            if not c or (c~=true and not extend(self,c,soil,1)) then return end
+            if not c or (c~=true and not extend(self,c,soil,1,verified)) then return end
             vegetation(distance,true)
             if self.world.span==2 then vegetation(distance-dir*step*.5,true) end
         end

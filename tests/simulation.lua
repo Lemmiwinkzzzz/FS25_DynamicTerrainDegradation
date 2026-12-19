@@ -1940,6 +1940,29 @@ do
     lifted.wheel.physics.contact=0
     move(20)
     check(roadIs(airborne,"..#......"),"one raised wheel cannot form a road")
+    do
+        local farm=machine(true,{})
+        local drive=axle(farm,-2,2,0)
+        drive(20)
+        local before=farm.env.writes
+        local c=farm.t.cells[0]
+        farm.t.months=.25
+        drive(1)
+        check(c.cover>2 and farm.env.writes==before,"renew unchanged road without an extra paint write")
+        local due=c.cover
+        local old=farm.env.FSDensityMapUtil.getFieldDataAtWorldPosition
+        farm.env.FSDensityMapUtil.getFieldDataAtWorldPosition=function(x,y,z)
+            if x==.125 and z==.125 then return true,0,2 end
+            return old(x,y,z)
+        end
+        farm.t.months=.5
+        drive(1)
+        check(c.cover==due,"renewal still checks the brush against a changed field edge")
+        farm.env.FSDensityMapUtil.getFieldDataAtWorldPosition=old
+        farm.plant(0,0,3,7).ground=2
+        drive(1)
+        check(c.cover==due and farm.land(0,0)[3][1]==7,"new crop blocks the next road renewal")
+    end
     local renew=machine(true,{})
     renew.plant(0,0,1,6)
     local roll=axle(renew,-2,2,0)

@@ -450,6 +450,7 @@ end
 local function apply(self,c,target,current)
     if same(target,current) then return current end
     if not binary(target) then return end
+    self.paintRevision=(self.paintRevision or 0)+1
     for i,row in ipairs(target) do
         if current[i][1]~=row[1] or #current[i]~=2 then
             local x,y,z=position(self,c,i)
@@ -514,14 +515,19 @@ function T:capture(c,baseline)
     end
 end
 
-local function paintable(self,c)
+local function paintable(self,c,roadChecked)
     local i,j=self:tile(c.i,c.j)
     for x=i,i+self.world.span-1 do
         for z=j,j+self.world.span-1 do
-            local g,softness=self:ground(x,z,true)
-            if g~=-1 or softness==T.plantsOnly then return false end
-            local plant,_,unknown=self:plant(x,z)
-            if unknown or (plant and not plant.grass) then return false end
+            if roadChecked and x==c.i and z==c.j then
+                local g,softness=self:brushSurface(x,z,c.softness)
+                if g~=-1 or softness==T.plantsOnly then return false end
+            else
+                local g,softness=self:ground(x,z,true)
+                if g~=-1 or softness==T.plantsOnly then return false end
+                local plant,_,unknown=self:plant(x,z)
+                if unknown or (plant and not plant.grass) then return false end
+            end
         end
     end
     return true
@@ -542,7 +548,7 @@ local function syncTile(self,c,before)
 end
 
 -- Stage IDs are retained for save compatibility. They never set brush strength.
-function T:paintCell(c,stage,traffic,drying)
+function T:paintCell(c,stage,traffic,drying,roadChecked)
     if not self.host then return false end
     if c.legacyPaint then return stage<=c.paint end
     if c.retryPaint and self.tick<c.retryPaint then return nil end
@@ -553,12 +559,19 @@ function T:paintCell(c,stage,traffic,drying)
     if stage==0 and (held or shared or (c.lastPaint==c.original and not c.unconfirmed and not c.mud)) then
         return self:inspectTexture(c)
     end
-    if c.softness==T.plantsOnly or not paintable(self,c) then
+    if c.softness==T.plantsOnly or not paintable(self,c,roadChecked) then
         if stage>0 and c.paint==0 and not drying then return nil end
         return false
     end
     if not setTerrainLayerAtWorldPos then return pending(self,c) end
+    -- A verified, unchanged road only needs a new expiry. Require the same
+    -- soil, mud and shared paint state. Keep all retry and edit checks.
     local before=c.lastPaint
+    if roadChecked and held and not c.retryPaint and not c.unconfirmed
+        and not self:needsMud(c) and (not shared or (shared.soil==c.soil and shared.mud==c.mud))
+        and before==(c.mud or c.soil)..":255" and c.original:match("^%d+:255$") then
+        return true
+    end
     local current,reason
     if unchanged(self,c,before) then
         current=unpackSamples(w,before)
