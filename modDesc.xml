@@ -6,11 +6,22 @@
     <version>0.3.0.21</version>
     <title><en>Dynamic Terrain Degradation</en></title>
     <description>
-        <en><![CDATA[Repeated traffic wears down wild grass and ground cover. Dirt paths form on busy routes. Worn paths retain tire patterns through a save and reload. Wet ground shows darker tire marks and can turn muddy under traffic. When traffic stops, paths narrow in stages before vegetation returns.
+        <en><![CDATA[Dynamic Terrain Degradation introduces persistent terrain wear to Farming Simulator 25. Vehicles driven by players and AI workers gradually wear down the ground beneath their tires. Frequently travelled routes develop into established dirt roads, while unused paths gradually recover as vegetation grows back.
 
-Players and AI workers can make paths. AI wheels do not damage field crops or planted grass. Wear and recovery are automatic.
+Features
 
-Supports single-player and player-hosted multiplayer. Back up your save before first use.]]></en>
+- Progressive wear — Repeated traffic removes grass, plants and other ground cover.
+- Natural road formation — Dirt tracks form beneath the tires, gradually filling the space between them and widening with continued use.
+- Dynamic soil selection — Dirt paths use existing map textures selected from the local soil to blend with the surrounding landscape.
+- Ground softness — Softer surfaces wear faster and produce deeper tire impressions.
+- Weather effects — Wet ground wears faster, produces darker tire impressions and can develop into mud where suitable map textures are available.
+- Persistent tire tracks — Worn paths retain the tread patterns, widths and routes of the tires that created them.
+- Natural recovery — Unused paths gradually narrow, recover their original ground texture and regrow vegetation.
+- AI compatibility — AI workers contribute to terrain wear without destroying crops or planted grass.
+- Savegame persistence — Terrain wear, recovery progress and persistent tire tracks carry over between sessions.
+- Multiplayer support — All players contribute to the same terrain wear, which is synchronized across the farm.
+
+No configuration is required. All wear and recovery occur automatically.]]></en>
     </description>
     <iconFilename>icon.dds</iconFilename>
     <multiplayer supported="true"/>
