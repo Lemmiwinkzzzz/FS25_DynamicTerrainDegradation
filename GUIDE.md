@@ -1,3 +1,5 @@
+<img src="art/icon.png" alt="Dynamic Terrain Degradation" width="96" align="right">
+
 # Dynamic Terrain Degradation guide
 
 [Overview](README.md) · [Multiplayer test plan](TESTING.md)
