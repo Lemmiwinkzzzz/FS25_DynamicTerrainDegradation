@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.3.0.20"}
+DTD = {version = "0.3.0.21"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -263,6 +263,13 @@ local function dirtStage(paint)
     return 1
 end
 
+-- The recovery sweep can reach adjacent cells on different frames.
+-- Use the stage due at the same time on both sides of a tire segment.
+function T:dueStage(c,elapsed)
+    local index=dirtStage(c.paint)-(elapsed or math.floor(self.months-c.months+1e-6))
+    return stages[index],index
+end
+
 -- Directly worn plants can keep their matching immediate neighbors
 -- clear until the last recovery stage. An indirect change never propagates.
 function T:plantDeadline(c)
@@ -330,8 +337,7 @@ function T:recover(c)
     if c.kind=="wild" and c.paint>0 then
         -- Apply only the final visible stage after a time skip. Preserve
         -- fractional months and the original patches until vegetation returns.
-        local index=dirtStage(c.paint)-elapsed
-        local target=stages[index]
+        local target,index=self:dueStage(c,elapsed)
         if target then
             local applied=self:restore(c,target.paint)
             if applied==nil then return end

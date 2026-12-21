@@ -261,6 +261,48 @@ function T:finishWear()
     end
 end
 
+-- Count the newest direct crossings that will remain after the neighbor
+-- recovers. A section kept just for continuity cannot protect another one.
+local function survivingSection(self,e,line)
+    local c=self.cells[e.key]
+    if not c or c.edited or c.paint==0 then return end
+    local stage=self:dueStage(c)
+    if not stage or stage.paint==0 then return end
+    local count,slots,match,position=0,0
+    for i=#e.lines,1,-1 do
+        local l=e.lines[i]
+        if not l.anchor and #l>=4 then
+            count=count+1
+            if l.keep<=stage.paint then slots=slots+1 end
+            if l.stroke==line.stroke and l.sign==line.sign and l.atlas==line.atlas and l.width==line.width then
+                match,position=l,count
+            end
+        end
+    end
+    if match and position<=slots then return match end
+end
+
+-- Only the next row due to expire can stay. Both ends must already
+-- meet sections of the same real pass at exact millimetre coordinates.
+local function connectsSurvivors(self,e,line)
+    if line.anchor or line.stroke<=T.heavy then return false end -- legacy IDs describe levels
+    local before,after=false,false
+    for i=e.i-1,e.i+1 do
+        for j=e.j-1,e.j+1 do
+            local neighbor=self.traces.cells[T.id(i,j)]
+            if neighbor and neighbor~=e then
+                local l=survivingSection(self,neighbor,line)
+                if l then
+                    if l[#l-1]==line[1] and l[#l]==line[2] then before=true end
+                    if l[1]==line[#line-1] and l[2]==line[#line] then after=true end
+                    if before and after then return true end
+                end
+            end
+        end
+    end
+    return false
+end
+
 -- Each slot remembers the stage required to retain it. Recovery preserves
 -- the oldest slots but puts the newest real impressions in them. This also
 -- works after a time skip, a change in wetness, or a second period of wear.
@@ -279,6 +321,12 @@ local function trim(self,e,level,anchor)
         end
     end
     if remove+incomplete==0 then return end
+    if not anchor and level>0 and remove>0 and incomplete==0 and connectsSurvivors(self,e,e.lines[remove]) then
+        -- Keep the original row ahead of the normal newest rows. It uses
+        -- no light or medium slot and is reconsidered at the next stage.
+        remove=remove-1
+        table.insert(slots,1,T.heavy)
+    end
     local survivors,slot,erase={},0,false
     for _,l in ipairs(e.lines) do
         if anchor and l.anchor~=anchor then

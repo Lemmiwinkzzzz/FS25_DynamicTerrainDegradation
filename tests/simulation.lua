@@ -2549,6 +2549,8 @@ do
         end
     end
 
+    assert(loadfile("tests/continuity.lua"))(machine,rig,camera,wire,dump,check)
+
     local function countsMatch(s,expected)
         local left,right={},{}
         for _,p in ipairs(s.points) do

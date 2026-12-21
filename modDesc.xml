@@ -3,7 +3,7 @@
     <!-- Silo reads the following GitHub URL for update checks.
          https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation -->
     <author>Lemmiwinkzzzz</author>
-    <version>0.3.0.20</version>
+    <version>0.3.0.21</version>
     <title><en>Dynamic Terrain Degradation</en></title>
     <description>
         <en><![CDATA[Repeated traffic wears down wild grass and ground cover. Dirt paths form on busy routes. Worn paths retain tire patterns through a save and reload. Wet ground shows darker tire marks and can turn muddy under traffic. When traffic stops, paths narrow in stages before vegetation returns.

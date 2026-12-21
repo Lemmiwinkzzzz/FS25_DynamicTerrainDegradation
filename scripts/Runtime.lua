@@ -131,6 +131,17 @@ local function axleCell(self,root,x,z,dx,dz,width)
     return best
 end
 
+-- A wide tire can touch the center and the shoulder at the same time.
+-- Keep its actual points with the more worn contact, which recovers later.
+local function preferContact(cell,rank,offset,target,best,nearest)
+    if rank>0 and best>0 then
+        if cell.paint~=target.paint then return cell.paint>target.paint end
+        if cell.n~=target.n then return cell.n>target.n end
+    end
+    if rank~=best then return rank>best end
+    return offset<nearest
+end
+
 -- Rasterize the path of each actual tire, including dual and trailer wheels.
 -- Break the segment after teleporting, lifting a wheel or changing drivers.
 function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair,wheel,index,vehicle)
@@ -152,12 +163,23 @@ function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair,wheel,index,vehicle)
     local canTrack=wheel and wheel.effects and wheel.effects.hasTireTracks
     local steps=join and math.max(1,math.ceil(distance/.33)) or 1
     local bands=math.max(1,math.ceil(math.min(width,4)/.5))
+    local prior=join and old.pose and old.pose.entry
+    local previous=prior and not old.pose.line.removed and self.cells[prior.key]
+    local deferred=join and old.deferred
+    if canTrack and deferred then
+        -- Do not transfer a pending crossing to a different tread or
+        -- direction. The pose is reused below for all of this update's steps.
+        self:trackPose(route,old,wheel,node,index,width,x,z)
+        if not route.pose or route.pose.run~=old.pose.run then
+            previous,deferred=nil,nil
+        end
+    end
     for a=1,steps do
         local px=x+(join and (old.x-x)*(1-a/steps) or 0)
         local pz=z+(join and (old.z-z)*(1-a/steps) or 0)
         local other=pair and {i=math.floor((px+pair.x)*2),j=math.floor((pz+pair.z)*2)}
         local changed=false
-        local target,keep,best,entered
+        local target,keep,best,entered,nearest,spare
         for b=1,bands do
             local offset=width*((b-.5)/bands-.5)
             local i,j=math.floor((px+dx*offset)*2),math.floor((pz+dz*offset)*2)
@@ -166,19 +188,38 @@ function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair,wheel,index,vehicle)
                 -- A wide tire makes one line even when several bands advance.
                 local cell=c or self.cells[T.id(i,j)]
                 if cell and cell.kind=="wild" and cell.original and cell.n>0 and cell.softness~=T.plantsOnly then
-                    local score=(slot or 0)-math.abs(offset)
-                    if not best or score>best then target,keep,best,entered=cell,slot,score,accepted end
+                    -- For equal wear prefer a new crossing, then the active
+                    -- strip. Keep a second qualifying band only while its
+                    -- original square remains under this same tire.
+                    local held=deferred and cell.paint>0 and deferred[cell]
+                    local rank=slot and 3 or cell==previous and 2 or held and 1 or 0
+                    local distanceToCenter=math.abs(offset)
+                    if not target or preferContact(cell,rank,distanceToCenter,target,best,nearest) then
+                        if keep and target~=cell then
+                            spare=spare or {}
+                            spare[target]=keep
+                        end
+                        target,keep,best,nearest,entered=cell,slot or held,rank,distanceToCenter,accepted
+                    elseif (slot or held) and cell~=target then
+                        spare=spare or {}
+                        spare[cell]=slot or held
+                    end
                 end
             end
             if c and c.paint>=T.medium then changed=true end
         end
+        if spare then spare[target]=nil end
+        deferred=spare
         if target and (keep or route.pose or (join and old.pose and old.pose.line)
                 or (entered and target.paint==0 and self:mateMayAdvance(pair,other,dx,dz,px,pz))) then
             if not route.pose then self:trackPose(route,join and old,wheel,node,index,width,x,z) end
             if route.pose then
                 local mate=pair and pair.wheel
                 self:wearStep(route,old,target,keep,entered and other or nil,wheel,mate,a,steps)
+                previous=best>0 and target or nil
             end
+        else
+            previous=nil
         end
         if changed and pair then
             local qx,qz=px+pair.x,pz+pair.z
@@ -187,6 +228,7 @@ function T:trace(node,root,x,z,dx,dz,width,allow,ai,pair,wheel,index,vehicle)
             self:road(root,left,right,px,pz,qx,qz,width,pair.width)
         end
     end
+    if route.pose then route.deferred=deferred end
 end
 
 function T:wheel(wd,allow)

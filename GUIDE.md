@@ -9,13 +9,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.20 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.21 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before you upgrade.** Version 0.3.0.20 keeps terrain format 9. It reads Wear Track format 1 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
+**Back up the save before you upgrade.** Version 0.3.0.21 keeps terrain format 9. It reads Wear Track formats 1 and 2 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
 
 The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
@@ -130,7 +130,11 @@ The table assumes that both tires follow the same route on grass with 0.60 softn
 
 The host counts real crossings. A pass on wet ground can add more wear but still adds only one pair. Softer ground can require fewer passes. Changes in ground wetness during recovery do not change the recorded counts.
 
+In version 0.3.0.21, a wide tire can use more than one half-metre square during the same crossing. The host records each section of the tire path once. When two squares qualify, the host prefers the more worn square. If the tire moves off that square, the other square can continue the line while it remains under the tire. This does not add wear or move the tire path.
+
 Each full month without traffic removes the oldest lines first. On the dry example above, the host keeps passes 15 through 20 after one month. It keeps only pass 20 after two months. The original surface returns after three months and the last pair disappears. Recovery removes complete lines at each stage. A new ground texture clears the old history in the edited area.
+
+If adjacent squares recover at different rates, a worn square can keep one extra section until the next recovery check. Both ends must match the same tire pass in adjacent squares that still have wear. The mod cannot fill a gap where no section was recorded. Fully restored ground and player edits can still interrupt the path. See the [diagonal track test](TESTING.md#diagonal-wear-tracks).
 
 The host uses the same rules for players and AI. It saves the pattern, width, direction and path of each eligible tire. A tire can reach light wear before its partner. The other tire can supply the second line if it touches eligible ground in the same update. Two passes can overlap exactly. The mod adds no artificial copies or lines between the wheels.
 
@@ -138,7 +142,7 @@ The host uses the same rules for players and AI. It saves the pattern, width, di
 
 The experimental display for Wear Tracks uses a separate tire track system on each PC. It draws nearby saved paths on loading, joining or returning to a road. If this system is unavailable, the host can still record paths. The mod skips replay to keep the normal FS25 track capacity available.
 
-Version 0.3.0.20 increases the opacity of Wear Tracks by 30% after the ground softness adjustment. The maximum opacity is 1.00. On grass with neutral softness, a saved value of 0.50 gives a replay value of 0.65. The saved value stays at 0.50. The change does not affect Fleeting Tracks, tread color or depth.
+Version 0.3.0.20 increased the opacity of Wear Tracks by 30% after the ground softness adjustment. The maximum opacity is 1.00. On grass with neutral softness, a saved value of 0.50 gives a replay value of 0.65. The saved value stays at 0.50. The change does not affect Fleeting Tracks, tread color or depth.
 
 ### Landscaping
 
@@ -235,7 +239,7 @@ The visible mud surface can differ from the collision surface. The [wet reload t
 
 ## Planned improvements
 
-- **Reduce the number of segments on straight paths.** Test longer spacing between replay points on straight sections. Keep points close together on bends and changes in slope. Preserve the original tire lines, ends, tread patterns and gaps. Compare segment counts and visible detail on a busy farm before changing the replay code. Version 0.3.0.20 keeps the current spacing.
+- **Reduce the number of segments on straight paths.** Test longer spacing between replay points on straight sections. Keep points close together on bends and changes in slope. Preserve the original tire lines, ends, tread patterns and gaps. Compare segment counts and visible detail on a busy farm before changing the replay code. Version 0.3.0.21 keeps the current spacing.
 - **Pause recovery while snow covers the ground.** Keep the current wear level, ground texture, vegetation and Wear Tracks in each snow-covered area. When the snow melts, resume recovery from the same point. Exclude the time under snow from the recovery period.
 
 ## Build and verify
@@ -250,6 +254,8 @@ python3 tools/build.py --check
 
 The simulation runs the same modules as the mod with mock game interfaces and separate host and guest state. The build check validates the descriptor, absence of custom controls, icon, file list and packaged bytes. Only the files needed by FS25 go into the ZIP.
 
+Run `lua tests/simulation.lua --sweep` for the extended Wear Track test. It compares the recorded tire segments with the points sent for display at 36 angles and three tire widths. It also checks recovery, camera return, loading and guest synchronization. Check the visible result in FS25.
+
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.20`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.21`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.

@@ -1,14 +1,27 @@
-# Player-hosted tests for 0.3.0.20
+# Player-hosted tests for 0.3.0.21
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
-**Use a copy of the complete save folder.** The host writes terrain format 9 and Wear Track format 2. Restore the backup before you return to an earlier build. Enable tire marks on both PCs. Check both logs for `[DTD] Dynamic Terrain Degradation 0.3.0.20 ready`.
+**Use a copy of the complete save folder.** The host writes terrain format 9 and Wear Track format 2. Restore the backup before you return to an earlier build. Enable tire marks on both PCs. Check both logs for `[DTD] Dynamic Terrain Degradation 0.3.0.21 ready`.
 
 Unless a test specifies another condition, use dry ground at 0.000 wetness and fresh grass with 0.60 softness. The host log reports the wetness when it enters a new range and when it reaches 0 or 1. A wet range entry alone does not mean the ground has reached 1.000.
 
+## Diagonal Wear Tracks
+
+Use fresh ground for this test. An old save can have gaps where an earlier version did not record a section. Version 0.3.0.21 cannot recreate that missing part.
+
+1. Use a tractor with wide tires. The simulation used 700 mm tires at 32 degrees to a map axis. A similar diagonal route across level grass is sufficient for the visual test.
+2. Follow the same line until heavy wear appears. On the dry grass specified above, this takes 20 passes. Make a second path with a slight bend. Vary the speed and wheel position a little on that path.
+3. Save and reload. Stay near the paths. After the treads appear, take a screenshot from above. Check both edges of each tire line for repeated steps and short gaps.
+4. Keep vehicles off both paths. Sleep until one full game month has elapsed since the last pass. Compare the same view before you move away. Repeat after two full months. The last pair on the straight path should follow the original wheel positions.
+5. Move at least 110 m away and return. Compare the tracks after a reload and on a guest PC. Check that the tread width, direction and curve stay the same.
+6. Paint a different surface across part of the second path. Check that no line crosses the edit. After three full idle months on the heavy path, check that the original surface has returned and the Wear Tracks have gone.
+
+**Pass condition** — A continuous pass on uniformly worn ground should stay continuous during recovery. On a path with unequal wear, a square can keep one additional original section to join matching ends. Gaps can remain where the soil has fully recovered. If steps appear on worn ground, keep the screenshots, `log.txt` and `savegameN/modSettings/DynamicTerrainDegradation.xml`.
+
 ## Wear Track reload test
 
-**Pass condition for 0.3.0.20** — Saved tire patterns appear while the camera stays still. No drive or camera jump is necessary.
+**Pass condition for 0.3.0.21** — Saved tire patterns appear while the camera stays still. No drive or camera jump is necessary.
 
 1. Use the same save and camera position that showed the problem. Confirm that the road has saved `wearTracks` entries in `savegameN/modSettings/DynamicTerrainDegradation.xml`. Keep vehicles off the road.
 2. Load the farm. Close the menus. Stay near the road and keep the camera still for 10 seconds. For a guest, start the check after the initial transfer. Busy areas can take longer to draw.
@@ -50,7 +63,7 @@ Use a copy of a wet save that contains recorded Wear Tracks. Keep the map, tire 
 
 A stable rut can have a negative offset and `redraw false`. The first draw already used the measured height. Zero hits means the game supplied no usable displacement reading. The number of submitted points alone cannot confirm that the player saw the treads.
 
-## Wear Tracks in 0.3.0.20
+## Wear Tracks in 0.3.0.21
 
 1. Drive a shallow S curve over fresh grass. Follow the same line each time. Save and reload after pass 9. Walk to the strip. There should be no saved lines. Repeat after pass 10. Check for one pair of curved treads.
 2. Check each PC near the path. Look in `log.txt` for `[DTD] Wear Tracks. Private ID` and `First nearby replay finished`. The private ID must differ from the game ID if both appear. If the log shows `(assumed)`, check that the tread pattern and scale match the tires. Record any `Wear Track display paused` message or Lua error.
