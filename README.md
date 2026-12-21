@@ -6,15 +6,22 @@
 
 [Latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest/download/FS25_DynamicTerrainDegradation.zip) · [Releases](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases) · [Development build](./FS25_DynamicTerrainDegradation.zip?raw=true) · [Player guide](GUIDE.md)
 
-Take the same shortcut from the barn to the pasture every day and you’ll start to see two worn tracks in the grass. With each trip, the grass between the tracks thins out and a dirt road forms. Heavy traffic widens the road and gradually clears the edges. Worn paths keep the tread patterns of the tires that made them, even after you reload the farm. When traffic stops, the oldest tire marks disappear first. Plants return along the edges, then in the center and finally under the tires.
+Dynamic Terrain Degradation introduces persistent terrain wear to Farming Simulator 25. Vehicles driven by players and AI workers gradually wear down the ground beneath their tires. Frequently travelled routes develop into established dirt roads, while unused paths gradually recover as vegetation grows back.
 
-Players and AI workers can make paths through wild grass, forest plants and bare soil. Softer ground shows deeper tire marks and wears faster. Painting a new texture resets wear in that area. AI wheels leave field crops and planted grass intact. When you drive, repeated passes can damage crops if FS25 allows crop destruction.
+## Features
 
-On wet ground, fresh tire marks look darker and deeper. Traffic can turn a dirt road into mud if the map has a suitable texture. As the ground dries, the dirt returns. Wear and recovery are automatic.
+- **Progressive wear** — Repeated traffic removes grass, plants and other ground cover.
+- **Natural road formation** — Dirt tracks form beneath the tires, gradually filling the space between them and widening with continued use.
+- **Dynamic soil selection** — Dirt paths use existing map textures selected from the local soil to blend with the surrounding landscape.
+- **Ground softness** — Softer surfaces wear faster and produce deeper tire impressions.
+- **Weather effects** — Wet ground wears faster, produces darker tire impressions and can develop into mud where suitable map textures are available.
+- **Persistent tire tracks** — Worn paths retain the tread patterns, widths and routes of the tires that created them.
+- **Natural recovery** — Unused paths gradually narrow, recover their original ground texture and regrow vegetation.
+- **AI compatibility** — AI workers contribute to terrain wear without destroying crops or planted grass.
+- **Savegame persistence** — Terrain wear, recovery progress and persistent tire tracks carry over between sessions.
+- **Multiplayer support** — All players contribute to the same terrain wear, which is synchronized across the farm.
 
-## Single-player and multiplayer
-
-Play solo or farm together with **full multiplayer support for player-hosted games**. If you cross a grassy verge and a friend follows with a grain cart, both trips wear down the same path. The host saves these changes with the farm, so players who join later see the paths you’ve made.
+No configuration is required. All wear and recovery occur automatically.
 
 ## Getting started
 
