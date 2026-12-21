@@ -17,3 +17,12 @@ The revised tractor has a narrower stance and dark tires with gray highlights. G
 | --- | --- |
 | [<img src="meadow/icon.png" alt="Original Meadow with a wide tractor and a sharp change from grass to soil" width="360">](meadow/icon.png) | [<img src="meadow-v2/icon.png" alt="Revised Meadow with a narrower tractor, dark tires and a gradual change from grass to soil" width="360">](meadow-v2/icon.png) |
 | [PNG](meadow/icon.png) · [DDS](meadow/icon.dds) | [PNG](meadow-v2/icon.png) · [DDS](meadow-v2/icon.dds) |
+
+## Dusk revision
+
+This pixel edit places the tires just inside the rear fenders and removes the orange highlights from the rubber. The grass changes to soil over several tread marks. The lettering, sunset, cab, and foreground stay the same.
+
+| Original Dusk | Revised Dusk |
+| --- | --- |
+| [<img src="dusk/icon.png" alt="Original Dusk with wide tires and orange highlights" width="360">](dusk/icon.png) | [<img src="dusk-v2/icon.png" alt="Revised Dusk with narrower tires and a gradual change from grass to soil" width="360">](dusk-v2/icon.png) |
+| [PNG](dusk/icon.png) · [DDS](dusk/icon.dds) | [PNG](dusk-v2/icon.png) · [DDS](dusk-v2/icon.dds) |
