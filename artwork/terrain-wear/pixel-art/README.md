@@ -8,3 +8,12 @@ These three versions use the [orange tractor](../orange/icon.png) from the [firs
 | [PNG](arcade/icon.png) · [DDS](arcade/icon.dds) | [PNG](meadow/icon.png) · [DDS](meadow/icon.dds) | [PNG](dusk/icon.png) · [DDS](dusk/icon.dds) |
 
 Each folder contains the original PNG and a 512 × 512 DDS file with DXT1 compression.
+
+## Meadow revision
+
+The revised tractor has a narrower stance and dark tires with gray highlights. Green and brown pixels mix across several tread marks as the grass gives way to exposed soil.
+
+| Original Meadow | Revised Meadow |
+| --- | --- |
+| [<img src="meadow/icon.png" alt="Original Meadow with a wide tractor and a sharp change from grass to soil" width="360">](meadow/icon.png) | [<img src="meadow-v2/icon.png" alt="Revised Meadow with a narrower tractor, dark tires and a gradual change from grass to soil" width="360">](meadow-v2/icon.png) |
+| [PNG](meadow/icon.png) · [DDS](meadow/icon.dds) | [PNG](meadow-v2/icon.png) · [DDS](meadow-v2/icon.dds) |
