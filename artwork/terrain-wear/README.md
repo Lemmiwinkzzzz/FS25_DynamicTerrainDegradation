@@ -10,3 +10,5 @@ Each image shows light wear directly behind the tractor, medium wear farther bac
 Each DDS file uses DXT1 compression and measures 512 × 512 pixels.
 
 [View the first design with the red tractor](icon.png)
+
+[Compare the three pixel art versions of the orange tractor](pixel-art/)
