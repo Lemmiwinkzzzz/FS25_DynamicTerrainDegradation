@@ -40,4 +40,5 @@ jobs:
             remote=$(gh api "repos/$GITHUB_REPOSITORY/contents/$file" -X GET -f "ref=$target" --jq .sha)
             test "$remote" = "$(git hash-object "$file")"
           done
+          gh release edit "$tag" --title "$tag – Dynamic Terrain Degradation"
           gh release upload "$tag" "$zip"
