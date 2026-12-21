@@ -26,3 +26,12 @@ This pixel edit places the tires just inside the rear fenders and removes the or
 | --- | --- |
 | [<img src="dusk/icon.png" alt="Original Dusk with wide tires and orange highlights" width="360">](dusk/icon.png) | [<img src="dusk-v2/icon.png" alt="Revised Dusk with narrower tires and a gradual change from grass to soil" width="360">](dusk-v2/icon.png) |
 | [PNG](dusk/icon.png) · [DDS](dusk/icon.dds) | [PNG](dusk-v2/icon.png) · [DDS](dusk-v2/icon.dds) |
+
+## Dusk lettering
+
+Version 3 centers the DTD title and uses the same pixel pattern for both Ds. All three letters have the same height. The V3 PNG has 96 pixels of space on each side of the title. The minimum gap on each side of the T is 21 pixels.
+
+| Dusk V2 | Dusk V3 |
+| --- | --- |
+| [<img src="dusk-v2/icon.png" alt="Dusk V2 with the previous lettering" width="360">](dusk-v2/icon.png) | [<img src="dusk-v3/icon.png" alt="Dusk V3 with a centered DTD title and matching Ds" width="360">](dusk-v3/icon.png) |
+| [PNG](dusk-v2/icon.png) · [DDS](dusk-v2/icon.dds) | [PNG](dusk-v3/icon.png) · [DDS](dusk-v3/icon.dds) |
