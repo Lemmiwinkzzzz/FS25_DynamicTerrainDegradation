@@ -1,6 +1,7 @@
--- Experimental client-only renderer. The vehicle system remains under
--- FS25 control. Never borrow one of its track handles, even on failure.
+-- Diagnostic C only. Compare the mission renderer with the separate
+-- renderer using the same saved lines and the same startup delay.
 local T=DTD
+T.testNativeReplay=true
 local HOLDER="data/shared/materialHolders/tireTrackMaterialHolder.i3d"
 local SEGMENTS=16384 -- FS25 reports 16384 as the maximum for a tire track system.
 local TRACKS=16
@@ -43,6 +44,10 @@ end
 function T:releaseWear()
     local w=self.traces
     if not w then return end
+    if w.native and g_currentMission and g_currentMission.tireTrackSystem==w.native then
+        for _,h in ipairs(w.handles) do pcall(w.native.destroyTrack,w.native,h.id) end
+    end
+    w.native=nil
     if w.id then
         for _,h in ipairs(w.handles) do pcall(destroyTrack,w.id,h.id) end
         pcall(remove,w.id)
@@ -55,7 +60,7 @@ function T:wearFailure(reason)
     local w=self.traces
     if w.failed then return end
     w.failed=true
-    print("[DTD] Wear Track display paused. No shared replay. "..tostring(reason))
+    print("[DTD] Wear Track display paused. "..tostring(reason))
     self:releaseWear()
 end
 
@@ -63,8 +68,22 @@ function T:openWearRenderer()
     local w=self.traces
     local native=g_currentMission.tireTrackSystem
     if not native or w.failed then return false end
+    if w.native then
+        if w.native~=native then return self:wearFailure("Mission tire track system changed.") end
+        return true
+    end
     if w.id then return true end
     if getTyreTracksSegmentsCoeff and getTyreTracksSegmentsCoeff()<=0 then return false end
+    if T.testNativeReplay then
+        for _,name in ipairs({"createTrack","addTrackPoint","cutTrack","destroyTrack"}) do
+            if type(native[name])~="function" then
+                return self:wearFailure("Mission tire track system missing "..name)
+            end
+        end
+        w.native=native
+        print("[DTD] Wear Tracks. Native replay test. Shares capacity with Fleeting Tracks.")
+        return true
+    end
     if not (createTyreTrackSystem and createTrack and addTrackPoint and cutTrack and destroyTrack
         and eraseParallelogram and loadI3DFile and getRootNode and ClassIds and ClassIds.SHAPE
         and getHasClassId and getNumOfChildren and getChildAt and delete) then
@@ -91,11 +110,27 @@ function T:openWearRenderer()
     return true
 end
 
--- Only erase in the private system. Changes to a saved layer must never
--- target the normal tire system. FS25 handles ordinary marks separately.
+-- Native replay owns a small set of tracks per visible tile. A cell
+-- change releases those tracks and schedules the surviving lines again.
+-- Never apply a replay area erase to the mission tire track system.
 function T:eraseWearArea(x,z,side)
     local w=self.traces
-    if w.id then
+    if w.native then
+        if not g_currentMission or w.native~=g_currentMission.tireTrackSystem then
+            return self:wearFailure("Mission tire track system changed.")
+        end
+        local key=T.id(math.floor(x/16),math.floor(z/16))
+        local v=w.visible[key]
+        if not v then return end
+        for i=#w.handles,1,-1 do
+            if w.handles[i].tile==key then
+                local handle=table.remove(w.handles,i)
+                local ok,err=pcall(w.native.destroyTrack,w.native,handle.id)
+                if not ok then return self:wearFailure(err) end
+            end
+        end
+        v.id,v.dirty,v.jobs,v.build,v.resume,v.changes={},true,nil,nil,nil,nil
+    elseif w.id then
         local ok,err=pcall(eraseParallelogram,w.id,x,z,side,0,0,side)
         if not ok then self:wearFailure(err) end
     end

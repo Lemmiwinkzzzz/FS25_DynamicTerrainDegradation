@@ -2431,7 +2431,7 @@ do
         table.sort(lines)
         return table.concat(lines,";")
     end
-    local function camera(m,x)
+    local function camera(m,x,useNative)
         local system={points={},handles={},next=0,cuts=0}
         function system:createTrack(w,atlas)
             self.next=self.next+1
@@ -2483,6 +2483,15 @@ do
         env.eraseParallelogram=function(id,x,z,a,b,c,d)
             assert(id==72 and a==d and b==0 and c==0)
             system.clears[#system.clears+1]=a
+        end
+        if useNative then
+            system.tireTrackSystemId=71
+            env.g_currentMission.tireTrackSystem=system
+            local function forbidden() error("private renderer or area erase used in native test") end
+            env.loadI3DFile,env.createTyreTrackSystem,env.eraseParallelogram=forbidden,forbidden,forbidden
+            env.createTrack,env.addTrackPoint,env.cutTrack,env.destroyTrack=forbidden,forbidden,forbidden,forbidden
+        else
+            m.t.testNativeReplay=false
         end
         local cam={x=x,z=0}
         m.env.getCamera=function()return cam end
@@ -2563,6 +2572,103 @@ do
             end
         end
         return true
+    end
+    -- Diagnostic C uses the mission track API. The existing renderer
+    -- tests below also run the separate-system path for comparison.
+    do
+        local saved={}
+        local host=machine(true,saved)
+        record(host,false,20)
+        local original=dump(host.t)
+        assert(host.t:save())
+        local reload=machine(true,saved)
+        local guest=machine(false,{})
+        wire(reload,guest)()
+        for _,m in ipairs({reload,guest}) do
+            check(m.t.testNativeReplay==true,"diagnostic build defaults to the mission system")
+            local s,play=camera(m,0,true)
+            -- Simulate an unrelated live vehicle that owns an existing track.
+            local live=s:createTrack(.8,9)
+            warmup(m)
+            check(s.next==1 and #s.points==0 and not m.t.traces.native,"native replay respects the startup delay")
+            local count=play(0)
+            check(count>0 and countsMatch(s,{5,5,1}) and play(0)==count and s.cuts>0
+                and m.t.traces.native==s and not m.t.traces.id and not m.t.traces.holder,
+                "native replay preserves the real crossings, direction and tread patterns once")
+            check(play(200)==count and s.handles[live] and #m.t.traces.handles==0
+                and play(0)==2*count and dump(m.t)==original,"native exit and return preserve vehicle tracks and saved geometry")
+            m.t:deleteMap()
+            check(next(s.handles)==live and not next(s.handles,live) and not next(s.deleted),
+                "map close only releases native replay handles")
+        end
+    end
+    do
+        local m=machine(false,{})
+        local t=m.t
+        local sys,play=camera(m,0,true)
+        local a="32 0 400 1 0 0 450 0 0 32 10 "
+        local function row(n) return a..n.." 100 100 100 300" end
+        for _,i in ipairs({-1,0,1}) do assert(t:readWear(i,0,row(i+2),2)) end
+        check(play(0)==6 and #t.traces.handles==2,"native strips with equal tire sizes use separate handles across tiles")
+        local left
+        for _,p in ipairs(sys.points) do if p.x<0 then left=p.id end end
+        assert(t:readWear(0,0,"",2))
+        check(play(0)==8 and sys.handles[left] and sys.points[7].x==.6
+            and #sys.clears==0 and #m.env.erased==0,"native edit rebuilds only the affected tile without an area erase")
+        assert(t:readWear(1,0,"",2))
+        check(play(0)==8 and #t.traces.handles==1 and sys.handles[left],"removed tile releases its own handles")
+        t:deleteMap()
+    end
+    do
+        local m=machine(false,{})
+        local t=m.t
+        local sys,play=camera(m,0,true)
+        local function row(n)
+            return "32 0 "..(400+n).." 1 0 0 450 0 0 32 10 "..n.." 100 100 100 300"
+        end
+        for i=1,17 do assert(t:readWear(i,0,row(i),2)) end
+        check(play(0)==32 and #t.traces.handles==16 and sys.next==16 and t.traces.noSlot,
+            "native test stops at 16 owned handles without evicting active tracks")
+        play(200)
+        check(not next(sys.handles) and #t.traces.handles==0,"native exit releases all slots during partial replay")
+        assert(t:readWear(17,0,"",2))
+        check(play(0)==64 and not t.traces.noSlot,"native replay resumes after slots become available")
+        t:deleteMap()
+    end
+    do
+        local m=machine(false,{})
+        local t=m.t
+        local sys,play=camera(m,0,true)
+        local live=sys:createTrack(.6,10)
+        assert(t:readWear(0,0,"32 0 400 1 0 0 450 0 0 32 10 1 100 100 100 300",2))
+        m.env.CollisionFlag={TERRAIN_DISPLACEMENT=4096}
+        local offset=0
+        m.env.raycastClosest=function(x,y,z,dx,dy,dz,length,callback,obj)
+            obj[callback](obj,123,x,offset,z,y-offset,0,1,0)
+            return 1
+        end
+        warmup(m)
+        t:replayWear(50)
+        local first=sys.points[1].id
+        offset=-.1
+        check(play(0)==4 and sys.points[3].y==offset and not sys.handles[first]
+            and sys.handles[live] and #sys.clears==0,"a native height recheck replaces only the replay marks")
+        t:deleteMap()
+    end
+    for _,failure in ipairs({"missing","disabled","point","no-slot"}) do
+        local m=machine(true,{})
+        record(m,false,10)
+        local original=dump(m.t)
+        local sys=camera(m,0,true)
+        if failure=="missing" then sys.destroyTrack=nil
+        elseif failure=="disabled" then m.env.getTyreTracksSegmentsCoeff=function() return 0 end
+        elseif failure=="point" then sys.addTrackPoint=function() error("native point failed") end
+        else sys.createTrack=function() return -1 end end
+        warmup(m)
+        m.t:replayWear(50)
+        check((failure=="disabled" or m.t.traces.failed or (failure=="no-slot" and m.t.traces.noSlot))
+            and not next(sys.handles) and not next(sys.deleted) and #sys.points==0 and m.t:save()
+            and original==dump(m.t) and m.t.active,"native "..failure.." preserves wear without private fallback")
     end
     -- Give every crossing a unique width. Recovery must keep the newest
     -- geometry even when all wheels use the same tread pattern.

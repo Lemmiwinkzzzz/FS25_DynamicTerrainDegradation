@@ -1,4 +1,4 @@
--- Draw each retained real crossing once per visit, on the private renderer.
+-- Draw each retained real crossing once per visit.
 local T=DTD
 local RANGE,EXIT=64,88
 local MAX_POINTS,MAX_HANDLES=40,16
@@ -6,16 +6,20 @@ local MAX_VISITS=256
 local STARTUP_DELAY_MS=3000
 
 -- Keep a small pool of disconnected strips. Never borrow a vehicle's ID.
-local function acquire(w,l)
+local function acquire(w,l,bucket)
+    local tile=w.native and bucket or nil
     for _,h in ipairs(w.handles) do
-        if h.width==l.width and h.atlas==l.atlas then return h.id end
+        if h.tile==tile and h.width==l.width and h.atlas==l.atlas then return h.id end
     end
     if #w.handles>=MAX_HANDLES then
+        if w.native then return end -- Wait for a tile to leave the camera area.
         destroyTrack(w.id,table.remove(w.handles,1).id)
     end
-    local id=createTrack(w.id,l.width*.001,l.atlas)
+    local id
+    if w.native then id=w.native:createTrack(l.width*.001,l.atlas)
+    else id=createTrack(w.id,l.width*.001,l.atlas) end
     if type(id)=="number" and id>=0 then
-        w.handles[#w.handles+1]={width=l.width,atlas=l.atlas,id=id}
+        w.handles[#w.handles+1]={width=l.width,atlas=l.atlas,id=id,tile=tile}
         return id
     end
 end
@@ -32,10 +36,12 @@ local function draw(self,w,id,job,skip,heights)
     local alpha=math.min(1,l.alpha*.001*profile.alpha)
     local ux,uz=l.ux*.001,l.uz*.001
     local uy=math.sqrt(math.max(0,1-ux*ux-uz*uz))
+    local add,target=addTrackPoint,w.id
+    if w.native then add,target=w.native.addTrackPoint,w.native end
     for n=skip and 3 or 1,#l,2 do
         local x,z=l[n]*.001,l[n+1]*.001
         local y=heights[n]
-        addTrackPoint(w.id,id,x,y,z,ux,uy,uz,r,g,b,alpha,depth,l.sign,true,blend)
+        add(target,id,x,y,z,ux,uy,uz,r,g,b,alpha,depth,l.sign,true,blend)
     end
 end
 
@@ -113,11 +119,11 @@ local function replay(self,w,v)
             end
         end
         if current(w,v,j) then
-            local id=acquire(w,j.line)
+            local id=acquire(w,j.line,v.key)
             if id==nil then
                 v.resume=j
                 if not w.noSlot then
-                    print("[DTD] Wear Tracks. Waiting for a private track slot.")
+                    print("[DTD] Wear Tracks. Waiting for a replay track slot.")
                     w.noSlot=true
                 end
                 w.wait=1000
@@ -135,7 +141,9 @@ local function replay(self,w,v)
                 j.line.shown=v.id
                 j,skip=j.follow,true
             end
-            if skip then cutTrack(w.id,id) end
+            if skip then
+                if w.native then w.native:cutTrack(id) else cutTrack(w.id,id) end
+            end
             if current(w,v,j) then
                 v.resume=j
                 break

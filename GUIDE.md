@@ -2,18 +2,20 @@
 
 [Overview](README.md) · [Multiplayer test plan](TESTING.md)
 
+**Diagnostic build C only.** Use a copy of the save for the [Wear Track reload test](TESTING.md#wear-track-reload-test). FS25 shares the display capacity between Wear Tracks and Fleeting Tracks in this build.
+
 ## Install
 
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.18 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.19 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before you upgrade.** Version 0.3.0.18 keeps terrain format 9. It reads Wear Track format 1 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
+**Back up the save before you upgrade.** Version 0.3.0.19 keeps terrain format 9. It reads Wear Track format 1 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
 
 The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
@@ -134,7 +136,7 @@ The host uses the same rules for players and AI. It saves the pattern, width, di
 
 **Fleeting Tracks** are the normal FS25 tire marks. FS25 still controls their display and lifetime. This build does not save them.
 
-The experimental display for Wear Tracks uses a separate tire track system on each PC. It draws nearby saved paths on loading, joining or returning to a road. If this system is unavailable, the host can still record paths. The mod skips replay to keep the normal FS25 track capacity available.
+For this test, each PC uses the mission tire track system for nearby saved paths. Check for `Native replay test` in the log. If the required methods are unavailable, the mod stops local replay. The host can still record paths.
 
 ### Landscaping
 
@@ -206,7 +208,7 @@ Each PC prepares nearby tire lines over several updates. On a dense road, the la
 
 Replay waits three seconds after the mod is active and the mission tire track system is available. The timer runs once per map load. Wear recording and guest synchronization continue during the wait.
 
-The replay system checks 16 m squares around the camera. It starts drawing when the center of a square is within 64 m. A visit ends beyond 88 m. Each update can submit up to 40 points. Replay uses the current surface height and moisture. If a wheel has no positive opacity sample, the saved line uses 0.35 before the softness adjustment. If there is no soil color during replay, it uses the terrain color. The private system requests 16,384 segments. A dense road network can exceed this limit. The host retains the saved paths even if the display runs out of space. If FS25 supplies no tire atlas size, this build assumes 32. Check the tire patterns in the game when the log shows `(assumed)`.
+The replay system checks 16 m squares around the camera. It starts drawing when the center of a square is within 64 m. A visit ends beyond 88 m. Each update can submit up to 40 points. Replay uses the current surface height and moisture. If a wheel has no positive opacity sample, the saved line uses 0.35 before the softness adjustment. If there is no soil color during replay, it uses the terrain color. The native test uses up to 16 replay handles. Each handle belongs to one square, tire width and tread pattern. If all handles are in use, some paths can remain invisible until another square leaves the camera area. The host retains the saved paths.
 
 ### Wear Track height test
 
@@ -214,7 +216,7 @@ Version 0.3.0.12 introduced the height check for saved tire lines. An existing r
 
 Each PC measures the ground near its camera. For each new position the mod checks the terrain displacement collision layer from 0.5 m above the normal terrain height to 0.5 m below it. It uses the normal height if the query is unavailable or has no valid hit. The mod can check up to 16 positions per update. Overlapping lines in the same square can share a reading.
 
-Two seconds after a square finishes its first replay, the mod schedules one more check. If the measured height changes by more than 1 cm, it clears the private marks in that square and draws its saved lines again. It releases the readings after the check and any redraw. Leaving the area cancels pending checks. A return starts a new visit.
+Two seconds after a square finishes its first replay, the mod schedules one more check. If the measured height changes by more than 1 cm, it releases the replay handles in that square and draws its saved lines again. It releases the readings after the check and any redraw. Leaving the area cancels pending checks. A return starts a new visit.
 
 The visible mud surface can differ from the collision surface. The [wet reload test](TESTING.md#wet-reload-test) checks this in the game.
 
@@ -241,4 +243,4 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.18`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.19`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
