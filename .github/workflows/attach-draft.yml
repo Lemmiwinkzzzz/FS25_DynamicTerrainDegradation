@@ -1,5 +1,11 @@
 name: Attach Dynamic Terrain Degradation ZIP to a draft release
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_tag:
+        description: "After reviewing and updating both the README and in-game description, enter the release tag (vX.X.X.X)"
+        required: true
+        type: string
 permissions: {}
 jobs:
   attach:
@@ -11,20 +17,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify the tracked ZIP
+      - name: Verify the descriptions and tracked ZIP
         run: python3 tools/build.py --check
       - name: Attach this version to its existing unpublished draft
         env:
           GH_TOKEN: ${{ github.token }}
+          REVIEWED_TAG: ${{ inputs.reviewed_tag }}
         shell: bash
         run: |
           set -euo pipefail
           zip=FS25_DynamicTerrainDegradation.zip
           tag="v$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("modDesc.xml").findtext("version"))')"
+          if [[ "$REVIEWED_TAG" != "$tag" ]]; then
+            echo "::error::Review both mod descriptions for $tag and enter that exact tag."
+            exit 1
+          fi
           draft=$(gh release view "$tag" --json isDraft,targetCommitish,assets)
           jq -e '.isDraft == true and (.assets | length == 0)' <<<"$draft" >/dev/null
           target=$(jq -r .targetCommitish <<<"$draft")
-          # Require the draft target to contain this exact ZIP. Never replace assets.
-          remote=$(gh api "repos/$GITHUB_REPOSITORY/contents/$zip" -X GET -f "ref=$target" --jq .sha)
-          test "$remote" = "$(git hash-object "$zip")"
+          # The draft must reference the reviewed README and the verified ZIP.
+          for file in README.md "$zip"; do
+            remote=$(gh api "repos/$GITHUB_REPOSITORY/contents/$file" -X GET -f "ref=$target" --jq .sha)
+            test "$remote" = "$(git hash-object "$file")"
+          done
           gh release upload "$tag" "$zip"

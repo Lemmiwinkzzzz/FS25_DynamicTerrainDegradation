@@ -252,4 +252,10 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.20`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Review both mod descriptions before **every public release**, including a bug fix.
+
+1. Compare the release candidate with the last public release. Check the overview and each feature against the behavior that players will see. Add new features, correct changed behavior and remove obsolete claims. Keep accurate wording when a fix does not change a feature.
+2. Update the description between the markers in [README.md](README.md) and the English description in [modDesc.xml](modDesc.xml) together. Start with the purpose of the mod, then list the features. Use plain text in FS25. Keep the list of changes for this release in the patch notes.
+3. Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. [Build and verify](#build-and-verify) the ZIP. The build checks that both descriptions match and that the ZIP contains the current descriptor. The release preparer must still check the accuracy of the text.
+4. Commit the verified ZIP and its source. Create a draft titled **Dynamic Terrain Degradation** with a tag that matches the version. Write short patch notes with one change per bullet.
+5. Run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. Enter the exact tag, including the initial `v`, in `reviewed_tag` to confirm the review. The workflow checks the tag, README and ZIP before it attaches the file to the empty draft. Publishing remains a separate step.

@@ -15,11 +15,25 @@ def require(ok, message):
         raise SystemExit(message)
 
 
+def check_description(readme, description):
+    start, end = "<!-- mod-description:start -->", "<!-- mod-description:end -->"
+    require(readme.count(start) == readme.count(end) == 1,
+            "Mark the mod description once in README.md")
+    body, closing, _ = readme.partition(start)[2].partition(end)
+    require(closing and body.strip(),
+            "Check the description markers in README.md")
+    # GitHub displays a heading and bold feature names. FS25 uses plain text.
+    plain = body.strip().replace("## Features", "Features").replace("**", "")
+    require(plain == (description or "").strip(),
+            "Review and update the overview and features in README.md and modDesc.xml together")
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check",action="store_true")
     mode=parser.parse_args()
     desc=ET.parse(base/"modDesc.xml")
+    check_description((base/"README.md").read_text(encoding="utf-8"),desc.findtext("description/en"))
     require(desc.find("multiplayer").get("supported")=="true","Multiplayer flag")
     require(desc.find("dependencies") is None,"Unexpected dependency")
     require(all(desc.find(key) is None for key in ("actions","inputBinding","l10n")),"Unexpected controls or labels")

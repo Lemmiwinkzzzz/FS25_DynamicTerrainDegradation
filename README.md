@@ -6,6 +6,8 @@
 
 [Latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest/download/FS25_DynamicTerrainDegradation.zip) · [Releases](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases) · [Development build](./FS25_DynamicTerrainDegradation.zip?raw=true) · [Player guide](GUIDE.md)
 
+<!-- mod-description:start -->
+
 Dynamic Terrain Degradation introduces persistent terrain wear to Farming Simulator 25. Vehicles driven by players and AI workers gradually wear down the ground beneath their tires. Frequently travelled routes develop into established dirt roads, while unused paths gradually recover as vegetation grows back.
 
 ## Features
@@ -22,6 +24,8 @@ Dynamic Terrain Degradation introduces persistent terrain wear to Farming Simula
 - **Multiplayer support** — All players contribute to the same terrain wear, which is synchronized across the farm.
 
 No configuration is required. All wear and recovery occur automatically.
+
+<!-- mod-description:end -->
 
 ## Getting started
 
