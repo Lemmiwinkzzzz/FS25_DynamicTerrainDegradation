@@ -236,6 +236,7 @@ The visible mud surface can differ from the collision surface. The [wet reload t
 ## Planned improvements
 
 - **Reduce the number of segments on straight paths.** Test longer spacing between replay points on straight sections. Keep points close together on bends and changes in slope. Preserve the original tire lines, ends, tread patterns and gaps. Compare segment counts and visible detail on a busy farm before changing the replay code. Version 0.3.0.20 keeps the current spacing.
+- **Pause recovery while snow covers the ground.** Keep the current wear level, ground texture, vegetation and Wear Tracks in each snow-covered area. When the snow melts, resume recovery from the same point. Exclude the time under snow from the recovery period.
 
 ## Build and verify
 
