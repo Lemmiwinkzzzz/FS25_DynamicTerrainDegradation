@@ -2,7 +2,7 @@
 -- FS25 control. Never borrow one of its track handles, even on failure.
 local T=DTD
 local HOLDER="data/shared/materialHolders/tireTrackMaterialHolder.i3d"
-local SEGMENTS=32768
+local SEGMENTS=16384 -- FS25 reports 16384 as the maximum for a tire track system.
 local TRACKS=16
 local DEFAULT_ATLAS=32 -- Trial value only if neither the game nor holder exposes a size.
 

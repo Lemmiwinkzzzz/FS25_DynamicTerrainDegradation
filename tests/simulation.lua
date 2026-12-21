@@ -2465,7 +2465,7 @@ do
         env.getNumOfUserAttributes=function(n) return n==411 and 1 or 0 end
         env.getUserAttributeByIndex=function(n,i) assert(n==411 and i==0);return 16,"atlasSize",1 end
         env.createTyreTrackSystem=function(root,shape,tracks,segments,atlas,terrain)
-            assert(root==1 and shape==411 and tracks==16 and segments==32768 and atlas==16 and terrain==1)
+            assert(root==1 and shape==411 and tracks==16 and segments==16384 and atlas==16 and terrain==1)
             return 72
         end
         env.delete=function(n)
