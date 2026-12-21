@@ -1,3 +1,5 @@
+<img src="art/icon.png" alt="Dynamic Terrain Degradation" width="112" align="right">
+
 # Dynamic Terrain Degradation
 
 **Farming Simulator 25 · PC** · By Lemmiwinkzzzz
