@@ -2443,7 +2443,7 @@ do
             assert(self.handles[id] and terrain and m.t.finite(y) and uy>0 and a>0 and a<=1 and depth>0)
             if not m.env.CollisionFlag then assert(y==0) end
             assert(blend>=0 and blend<=1 and math.abs(direction)==1)
-            self.points[#self.points+1]={x=x,y=y,z=z,id=id,atlas=self.handles[id][2],sign=direction}
+            self.points[#self.points+1]={x=x,y=y,z=z,id=id,atlas=self.handles[id][2],sign=direction,alpha=a,depth=depth}
         end
         function system:cutTrack(h) assert(self.handles[h]);self.cuts=self.cuts+1 end
         local env=m.env
@@ -2563,6 +2563,135 @@ do
             end
         end
         return true
+    end
+    -- Simulate the game losing the first marks while loading. The camera
+    -- stays fixed during the refresh on both a host and a joining guest.
+    do
+        local saved={}
+        local farm=machine(true,saved)
+        record(farm,false,15)
+        local signature=dump(farm.t)
+        assert(farm.t:save())
+        local host=machine(true,saved)
+        local guest=machine(false,{})
+        wire(host,guest)()
+        for _,m in ipairs({host,guest}) do
+            local t,env=m.t,m.env
+            local sys,play=camera(m,0)
+            local menu=true
+            env.g_gui={getIsGuiVisible=function() return menu end}
+            env.g_currentMission.isRunning=false
+            local logs={}
+            env.print=function(line) logs[#logs+1]=line end
+            local first=play(0)
+            check(first>0 and #sys.clears==0 and not t.traces.playMs,"initial replay can finish before gameplay")
+            local before=sys.points
+            sys.points={} -- model missing marks without leaving the area
+            env.g_currentMission.isRunning=true
+            check(play(0)==0 and #sys.clears==0,"a visible menu cannot consume the startup refresh")
+            menu=false
+            if not t.host then
+                t.synced=false
+                check(play(0)==0 and #sys.clears==0,"a joining guest waits for synchronization")
+                t.synced=true
+            end
+            for n=1,99 do t:replayWear(50) end
+            check(#sys.clears==0 and #sys.points==0,"no refresh before five seconds of gameplay")
+            local clearsAtFirstPoint
+            local add=sys.addTrackPoint
+            function sys:addTrackPoint(...)
+                clearsAtFirstPoint=clearsAtFirstPoint or #self.clears
+                return add(self,...)
+            end
+            check(play(0)==first and #sys.clears==2 and clearsAtFirstPoint==2 and #env.erased==0
+                and countsMatch(sys,{5,1,0}),"clear only the two private tiles before stationary replay")
+            local function points(list)
+                local out={}
+                for _,p in ipairs(list) do
+                    out[#out+1]=table.concat({p.x,p.y,p.z,p.sign,p.atlas,p.alpha,p.depth},"/")
+                end
+                table.sort(out)
+                return table.concat(out,";")
+            end
+            check(points(before)==points(sys.points) and dump(t)==signature,
+                "a stationary refresh preserves all tread parameters and saved geometry")
+            check(play(0)==first and #sys.clears==2 and table.concat(logs):find("Refresh finished",1,true),
+                "one refresh per map with a completion log")
+            play(200)
+            check(play(0)==2*first and play(0)==2*first and #sys.clears==4,
+                "later visits replay once without a second startup refresh")
+        end
+        check(host.t:save() and dump(machine(true,saved).t)==signature,"saving after refresh keeps original wear data")
+    end
+    do
+        local row="32 0 400 1 0 0 500 0 0 32 10 1 100 100 100 300"
+        local function setup(x)
+            local m=machine(false,{})
+            m.t.synced=true
+            m.env.g_currentMission.isRunning=true
+            assert(m.t:readWear(0,0,row,2))
+            local sys,play=camera(m,x)
+            warmup(m)
+            return m.t,sys,play,m.env
+        end
+        local t,s,play,env=setup(0)
+        t:replayWear(50)
+        check(#s.points==2 and math.abs(s.points[1].alpha-.65)<1e-8 and math.abs(s.points[1].depth-.032)<1e-8
+            and t:packWear(0,0)==row,"saved 0.50 opacity draws at 0.65 without changing depth or stored alpha")
+        env.getCamera().x=200
+        t:replayWear(250)
+        check(play(0)==4 and #s.clears==1,"an early exit and return cancels the old visit's refresh")
+        t:deleteMap()
+        t:loadMap()
+        t:update(1)
+        t.synced=true
+        assert(t:readWear(0,0,row,2))
+        check(play(0)==6 and play(0)==8 and #s.clears==2,"the next map load gets its own startup refresh")
+        local distant,far,move=setup(200)
+        check(move(200)==0 and move(0)==2 and move(0)==2 and #far.clears==0,
+            "a distant road seen later needs no startup redraw")
+        local edited,old,view=setup(0)
+        edited:replayWear(50)
+        assert(edited:readWear(0,0,"",2))
+        check(view(0)==2 and not next(edited.traces.cells),"landscaping during startup cannot restore deleted lines")
+        local capped,bright,display=setup(0)
+        assert(capped:readWear(0,0,row:gsub(" 500 "," 950 "),2))
+        capped.remoteSoftness[0]=1000
+        check(display(0)==4 and bright.points[1].alpha==1 and bright.points[4].alpha==1,
+            "opacity stays at or below one on soft soil before and after refresh")
+        local firm,marks,draw=setup(0)
+        firm.remoteSoftness[0]=0
+        firm:setWetness(1000)
+        check(draw(0)==4 and math.abs(marks.points[1].alpha-.65*.95)<1e-8,
+            "wet ground retains the firm-soil opacity adjustment")
+        local broken,blocked,_,context=setup(0)
+        context.eraseParallelogram=function() error("test erase failure") end
+        for i=1,150 do broken:replayWear(50) end
+        check(#blocked.points==2 and broken.traces.failed and broken.active and broken:packWear(0,0)==row,
+            "a failed private clear stops replay without duplicate lines or lost data")
+    end
+    -- A slow PC can still be drawing a dense tile when the refresh starts.
+    do
+        local trial=machine(false,{})
+        local t=trial.t
+        trial.env.g_currentMission.isRunning=true
+        t.synced=true
+        local sys,show=camera(trial,0)
+        for i=0,15 do
+            for j=0,23 do
+                local row="32 0 400 1 0 0 500 0 0 32 10 "..(i*32+j+1).." 100 100 100 300"
+                assert(t:readWear(i,j,row,2))
+            end
+        end
+        warmup(trial)
+        t:replayWear(50)
+        for _=1,33 do t:replayWear(150) end
+        local partial=#sys.points
+        t:replayWear(150)
+        check(partial>0 and partial<768 and #sys.points==partial and #sys.clears==1
+            and not next(t.traces.visible),"a startup clear discards partial jobs before the next update")
+        check(show(0)==partial+768 and show(0)==partial+768 and #sys.clears==1,
+            "bounded replay draws all 384 lines once after a mid-tile refresh")
     end
     -- Give every crossing a unique width. Recovery must keep the newest
     -- geometry even when all wheels use the same tread pattern.

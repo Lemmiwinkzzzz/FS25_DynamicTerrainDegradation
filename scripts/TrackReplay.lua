@@ -4,6 +4,8 @@ local RANGE,EXIT=64,88
 local MAX_POINTS,MAX_HANDLES=40,16
 local MAX_VISITS=256
 local STARTUP_DELAY_MS=3000
+local REFRESH_AFTER_MS=5000
+local WEAR_OPACITY=1.30
 
 -- Keep a small pool of disconnected strips. Never borrow a vehicle's ID.
 local function acquire(w,l)
@@ -29,7 +31,7 @@ local function draw(self,w,id,job,skip,heights)
     local profile=T.profile(c and c.softness or self.remoteSoftness[e.key])
     local index=l.level==T.light and 2 or l.level==T.medium and 3 or 4
     local depth=(profile.depth[l.pass] or profile.depth[profile.passes[index]])*self.depthFactor
-    local alpha=math.min(1,l.alpha*.001*profile.alpha)
+    local alpha=math.min(1,l.alpha*.001*profile.alpha*WEAR_OPACITY)
     local ux,uz=l.ux*.001,l.uz*.001
     local uy=math.sqrt(math.max(0,1-ux*ux-uz*uz))
     for n=skip and 3 or 1,#l,2 do
@@ -132,6 +134,7 @@ local function replay(self,w,v)
                 local used=#j.line/2-(skip and 1 or 0)
                 budget=budget-used
                 w.submitted=(w.submitted or 0)+used
+                v.drawn=true
                 j.line.shown=v.id
                 j,skip=j.follow,true
             end
@@ -146,21 +149,47 @@ end
 
 local function update(self,w,dt)
     if not getCamera or not getTerrainHeightAtWorldPos then return end
-    if not next(w.buckets) and not next(w.visible) then return end
+    if not next(w.buckets) and not next(w.visible) then
+        if self.synced then w.refreshed=true end -- No saved lines to restore.
+        return
+    end
     if not self:openWearRenderer() then return end
     self:beginWearHeights(w,dt)
+    -- The initial replay may run behind the loading screen. Count play time
+    -- only after the local game is running and the guest has its snapshot.
+    local playing=not w.refreshed and self.synced and g_currentMission.isRunning
+        and not (g_gui and g_gui.getIsGuiVisible and g_gui:getIsGuiVisible())
+    if playing and w.playMs then w.playMs=w.playMs+dt end
     w.wait=(w.wait or 0)-dt
     if w.wait>0 then return end
     local camera=getCamera()
     if not camera or camera==0 then return end
     local x,_,z=getWorldTranslation(camera)
     if not T.finite(x) or not T.finite(z) then return end
-    -- Hysteresis prevents repeated drawing at the boundary.
+    -- A successful submission cannot tell us whether FS25 kept the marks.
+    -- Expire only visits that were near this camera at game start. A player
+    -- who left and returned already has a fresh visit. Drop old jobs and
+    -- height samples together, before the normal bounded replay below.
+    local arm=playing and not w.playMs
+    local refresh=playing and w.playMs and w.playMs>=REFRESH_AFTER_MS
+    local cleared=0
     for b,v in pairs(w.visible) do
-        if not w.buckets[b] or (x-v.x)^2+(z-v.z)^2>EXIT^2 then
+        local d=(x-v.x)^2+(z-v.z)^2
+        local outside=not w.buckets[b] or d>EXIT^2
+        if outside or (refresh and v.onLoad and v.drawn and d<=RANGE^2) then
             self:eraseWearArea(v.x-8,v.z-8,16)
             if w.failed then return end
             w.visible[b]=nil
+            if not outside then cleared=cleared+1 end
+        end
+    end
+    if refresh then
+        w.refreshed=true
+        print(string.format("[DTD] Wear Tracks. Automatic refresh after %d ms of gameplay. Cleared %d startup tiles.",
+            REFRESH_AFTER_MS,cleared))
+        if cleared>0 then
+            w.refreshBase=w.submitted
+            return -- Start the new visit on the next update, after the clear.
         end
     end
     local selected,nearest,review,closest
@@ -176,6 +205,7 @@ local function update(self,w,dt)
                         v={key=key,id={},x=bx,z=bz,dirty=true}
                         w.visible[key]=v
                     end
+                    if arm then v.onLoad=true end
                     if v.jobs or v.dirty or v.changes then
                         if not nearest or d<nearest then nearest,selected=d,v end
                     elseif v.checkAt and w.probe.clock>=v.checkAt and (not closest or d<closest) then
@@ -185,13 +215,20 @@ local function update(self,w,dt)
             end
         end
     end
+    if arm then
+        w.playMs=0
+        if not next(w.visible) then w.refreshed=true end
+    end
     -- Recheck another settled tile with the remaining samples. This
     -- shares the update limit even while a guest receives more roads.
     if selected then replay(self,w,selected) end
     if review and w.probe.remaining>0 then
         self:recheckWearHeights(w,review)
     elseif not selected then
-        if w.submitted and not w.reported and not next(w.pending) then
+        if w.refreshBase and not next(w.pending) then
+            print(string.format("[DTD] Wear Tracks. Refresh finished. %d points submitted.",w.submitted-w.refreshBase))
+            w.refreshBase,w.reported=nil,true
+        elseif w.submitted and not w.reported and not next(w.pending) then
             print(string.format("[DTD] Wear Tracks. First nearby replay finished. %d points submitted.",w.submitted))
             w.reported=true
         end
