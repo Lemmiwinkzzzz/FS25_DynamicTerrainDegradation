@@ -7,13 +7,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.17 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.18 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before you upgrade.** Version 0.3.0.17 keeps terrain format 9. It reads Wear Track format 1 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
+**Back up the save before you upgrade.** Version 0.3.0.18 keeps terrain format 9. It reads Wear Track format 1 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
 
 The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
@@ -204,6 +204,8 @@ Each PC prepares nearby tire lines over several updates. On a dense road, the la
 - The grid, wheel sampling and gradual recovery produce a distinct path shape. Maps need registered vegetation, terrain attributes and a dirt layer for every effect.
 - Automated tests simulate a host and guests. Live sessions with multiple players, different maps and long-running saves still need field testing. See [the checklist](TESTING.md).
 
+Replay waits three seconds after the mod is active and the mission tire track system is available. The timer runs once per map load. Wear recording and guest synchronization continue during the wait.
+
 The replay system checks 16 m squares around the camera. It starts drawing when the center of a square is within 64 m. A visit ends beyond 88 m. Each update can submit up to 40 points. Replay uses the current surface height and moisture. If a wheel has no positive opacity sample, the saved line uses 0.35 before the softness adjustment. If there is no soil color during replay, it uses the terrain color. The private system requests 16,384 segments. A dense road network can exceed this limit. The host retains the saved paths even if the display runs out of space. If FS25 supplies no tire atlas size, this build assumes 32. Check the tire patterns in the game when the log shows `(assumed)`.
 
 ### Wear Track height test
@@ -239,4 +241,4 @@ The simulation runs the same modules as the mod with mock game interfaces and se
 
 ## Preparing a release
 
-Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.17`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.
+Update the version in `modDesc.xml`, `scripts/Model.lua` and this guide. Commit the verified ZIP with its source. Create a draft titled **Dynamic Terrain Degradation** with a matching tag such as `v0.3.0.18`. Under **Actions**, run **Attach Dynamic Terrain Degradation ZIP to a draft release** on `main`. It checks that the draft target contains the same ZIP and attaches it to an empty draft. Publishing remains a separate step.

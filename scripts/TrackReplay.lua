@@ -3,6 +3,7 @@ local T=DTD
 local RANGE,EXIT=64,88
 local MAX_POINTS,MAX_HANDLES=40,16
 local MAX_VISITS=256
+local STARTUP_DELAY_MS=3000
 
 -- Keep a small pool of disconnected strips. Never borrow a vehicle's ID.
 local function acquire(w,l)
@@ -212,6 +213,13 @@ end
 function T:replayWear(dt)
     local w=self.traces
     if w.failed or not g_currentMission.tireTrackSystem then return end
+    -- Delay only display. Loading, vehicle sampling and guest sync keep running.
+    -- The timer belongs to this map and is independent of camera visits.
+    if (w.startupMs or 0)<STARTUP_DELAY_MS then
+        w.startupMs=(w.startupMs or 0)+dt
+        if w.startupMs<STARTUP_DELAY_MS then return end
+        print("[DTD] Wear Tracks. Replay delay complete ("..STARTUP_DELAY_MS.." ms).")
+    end
     local ok,err=pcall(update,self,w,dt)
     if not ok then self:wearFailure(err) end
 end

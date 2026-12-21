@@ -1,8 +1,8 @@
-# Player-hosted tests for 0.3.0.17
+# Player-hosted tests for 0.3.0.18
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
-**Use a copy of the complete save folder.** The host writes terrain format 9 and Wear Track format 2. Restore the backup before you return to an earlier build. Enable tire marks on both PCs. Check both logs for `[DTD] Dynamic Terrain Degradation 0.3.0.17 ready`.
+**Use a copy of the complete save folder.** The host writes terrain format 9 and Wear Track format 2. Restore the backup before you return to an earlier build. Enable tire marks on both PCs. Check both logs for `[DTD] Dynamic Terrain Degradation 0.3.0.18 ready`.
 
 Unless a test specifies another condition, use dry ground at 0.000 wetness and fresh grass with 0.60 softness. The host log reports the wetness when it enters a new range and when it reaches 0 or 1. A wet range entry alone does not mean the ground has reached 1.000.
 
@@ -11,6 +11,7 @@ Unless a test specifies another condition, use dry ground at 0.000 wetness and f
 Use a copy of a save that contains visible dirt paths and saved Wear Tracks. Keep the camera near the same path. Stay on foot. Do not drive or save during the test. Use the same graphics settings for each run.
 
 - **A · 0.3.0.17** requests 16,384 segments in the separate renderer. Check the log for `segments 16384`. Check that the segment warning from 0.3.0.16 has cleared.
+- **B · 0.3.0.18** uses the same limit. It waits three seconds before it starts the separate renderer. Check for `Replay delay complete (3000 ms)` before `Private ID`.
 
 Wait 10 seconds with the game running. Record whether tread patterns appear. Walk more than 100 m from the path. Return and check it again. Keep a copy of each log before the next run. Compare the loaded cell count, skipped records and points submitted. A point count alone cannot confirm that the game displayed the treads.
 

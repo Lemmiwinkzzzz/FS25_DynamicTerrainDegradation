@@ -2500,6 +2500,35 @@ do
         end
         return system,replay
     end
+    -- Existing short timing tests start one frame before the display delay ends.
+    local function warmup(m)
+        for n=1,59 do m.t:replayWear(50) end
+    end
+
+    do
+        local trial=machine(false,{})
+        local t=trial.t
+        local row="32 0 400 1 0 0 450 0 0 32 10 1 100 100 100 300"
+        assert(t:readWear(0,0,row,2))
+        t:replayWear(5000) -- no mission tire system yet
+        local sys=camera(trial,0)
+        t:replayWear(2999)
+        check(not t.traces.id and not t.traces.probe and sys.next==0 and t:packWear(0,0)==row,
+            "the replay delay starts with the mission tire system and leaves loaded lines intact")
+        t:replayWear(1)
+        check(#sys.points==2 and sys.cuts==1,"saved lines start at 3000 ms")
+        trial.env.getCamera().x=200
+        t:replayWear(210)
+        trial.env.getCamera().x=0
+        t:replayWear(210)
+        check(#sys.points==4,"camera return does not repeat the startup delay")
+        t:deleteMap()
+        t:loadMap()
+        t:update(1)
+        assert(t:readWear(0,0,row,2))
+        t:replayWear(2900)
+        check(not t.traces.probe and #sys.points==4,"a second map gets its own replay delay")
+    end
     local function wire(src,dest)
         stream(src.env);stream(dest.env)
         local c={getIsServer=client.getIsServer}
@@ -2689,6 +2718,7 @@ do
         local pending=probe(late,-.12)
         pending.mode="miss"
         late.env.getCamera=function() return {x=0,z=0} end
+        warmup(late)
         for n=1,20 do late.t:replayWear(50) end
         check(#pending.sys.points==72 and pending.calls==8 and matches(pending.sys,0),
             "first replay uses normal height while the displaced surface is loading")
@@ -2700,6 +2730,7 @@ do
         local slight=wet()
         local tiny=probe(slight,0)
         slight.env.getCamera=function() return {x=0,z=0} end
+        warmup(slight)
         for n=1,20 do slight.t:replayWear(50) end
         tiny.offset=.005
         check(tiny.show(0)==72 and #tiny.sys.clears==0 and tiny.calls==16,
@@ -2719,6 +2750,7 @@ do
         local edited=wet()
         local removed=probe(edited,.05)
         edited.env.getCamera=function() return {x=0,z=0} end
+        warmup(edited)
         for n=1,20 do edited.t:replayWear(50) end
         edited.t:forgetEdit(edited.t.cells[edited.t.id(2,0)])
         removed.offset=-.04
@@ -2729,6 +2761,7 @@ do
         local away=probe(empty,-.05)
         local cam=empty.env.getCamera()
         cam.x=0
+        warmup(empty)
         for n=1,20 do empty.t:replayWear(50) end
         check(away.show(200)==72 and away.calls==8 and not next(empty.t.traces.visible),
             "leaving during the delay cancels the pending height check")
@@ -2753,6 +2786,7 @@ do
         for i=0,15 do
             for j=0,23 do assert(t:readWear(i,j,path(i*32+j+1),2)) end
         end
+        warmup(trial)
         t:replayWear(50)
         local v=t.traces.visible[0]
         check(v and v.build and #v.jobs<=256 and #sys.points==0,"large tile yields during preparation")
@@ -2888,6 +2922,7 @@ do
         local trial=machine(true,{})
         record(trial,true,20)
         local private,show=camera(trial,0)
+        warmup(trial)
         for n=1,8 do trial.t:replayWear(50) end
         local partial=#private.points
         show(200)
@@ -2911,7 +2946,8 @@ do
         elseif failure=="shared" then trial.env.createTyreTrackSystem=function() return 71 end
         elseif failure=="holder" then trial.env.loadI3DFile=function() return 0 end
         else trial.env.getTyreTracksSegmentsCoeff=function() return 0 end end
-        trial.t:replayWear(16)
+        warmup(trial)
+        trial.t:replayWear(50)
         check((failure=="disabled" or trial.t.traces.failed) and #private.points==0 and
             not private.deleted[71] and trial.t:save(),"no shared fallback when renderer is "..failure)
     end
