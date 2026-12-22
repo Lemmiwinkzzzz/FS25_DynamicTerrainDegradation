@@ -9,13 +9,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.21 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.22 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before you upgrade.** Version 0.3.0.21 keeps terrain format 9. It reads Wear Track formats 1 and 2 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
+**Back up the save before you upgrade.** Version 0.3.0.22 keeps terrain format 9. It reads Wear Track formats 1 and 2 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
 
 The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
@@ -130,7 +130,7 @@ The table assumes that both tires follow the same route on grass with 0.60 softn
 
 The host counts real crossings. A pass on wet ground can add more wear but still adds only one pair. Softer ground can require fewer passes. Changes in ground wetness during recovery do not change the recorded counts.
 
-In version 0.3.0.21, a wide tire can use more than one half-metre square during the same crossing. The host records each section of the tire path once. When two squares qualify, the host prefers the more worn square. If the tire moves off that square, the other square can continue the line while it remains under the tire. This does not add wear or move the tire path.
+A wide tire can use more than one half-metre square during the same crossing. The host records each section of the tire path once. When two squares qualify, the host prefers the more worn square. If the tire moves off that square, the other square can continue the line while it remains under the tire. This does not add wear or move the tire path.
 
 Each full month without traffic removes the oldest lines first. On the dry example above, the host keeps passes 15 through 20 after one month. It keeps only pass 20 after two months. The original surface returns after three months and the last pair disappears. Recovery removes complete lines at each stage. A new ground texture clears the old history in the edited area.
 
@@ -218,6 +218,16 @@ Each PC checks the camera area when gameplay is active, the menus are closed and
 
 The replay system checks 16 m squares around the camera. It starts drawing when the center of a square is within 64 m. A visit ends beyond 88 m. Each update can submit up to 40 points. Replay uses the current surface height and moisture. If a wheel has no positive opacity sample, the saved line uses 0.35 before the softness adjustment. If there is no soil color during replay, it uses the terrain color. The private system requests 16,384 segments. A dense road network can exceed this limit. The host retains the saved paths even if the display runs out of space. If FS25 supplies no tire atlas size, this build assumes 32. Check the tire patterns in the game when the log shows `(assumed)`.
 
+### Wear Track spacing
+
+Version 0.3.0.22 uses fewer display segments on straight sections of Wear Tracks. Each PC checks the original points and the current ground height. If the points follow a straight line on level ground or a constant slope, the mod can draw one segment between the ends of a saved section. This leaves more of the 16,384 segments available for other tracks.
+
+Each section belongs to one half-metre square. The mod keeps both ends, even where several sections form a straight line. It keeps the original spacing at sharp bends, on uneven ground and at changes in tread color, opacity or depth. It also keeps gaps between separate tracks. This change leaves the save file format, the recorded wheel positions, multiplayer messages and Fleeting Tracks unchanged.
+
+The maximum distance between the ends of a combined segment is 66 cm in plan view. Each intermediate point must be within 1.5 mm of the straight path and within 3 mm of the expected height. The mod checks the height again at all the original points during the normal height check.
+
+The replay log gives the number of segments submitted to FS25 and the number of recorded steps they represent. A step connects two consecutive recorded positions on one tire path. The count measures work submitted during replay. FS25 can remove segments later. See the [spacing test](TESTING.md#wear-track-spacing).
+
 ### Wear Track height test
 
 Version 0.3.0.12 introduced the height check for saved tire lines. An existing road needs saved Wear Tracks for this test.
@@ -239,8 +249,8 @@ The visible mud surface can differ from the collision surface. The [wet reload t
 
 ## Planned improvements
 
-- **Reduce the number of segments on straight paths.** Test longer spacing between replay points on straight sections. Keep points close together on bends and changes in slope. Preserve the original tire lines, ends, tread patterns and gaps. Compare segment counts and visible detail on a busy farm before changing the replay code. Version 0.3.0.21 keeps the current spacing.
-- **Pause recovery while snow covers the ground.** Keep the current wear level, ground texture, vegetation and Wear Tracks in each snow-covered area. When the snow melts, resume recovery from the same point. Exclude the time under snow from the recovery period.
+- **v0.3.1.0 — Winter recovery.** Pause recovery where snow covers the ground. Resume from the same stage when the snow melts.
+- **v0.4.0.0 — Fleeting Tracks.** Save and restore temporary tire marks between sessions. Test support for AI vehicles. Keep the normal FS25 limit for temporary tracks.
 
 ## Build and verify
 
@@ -254,7 +264,7 @@ python3 tools/build.py --check
 
 The simulation runs the same modules as the mod with mock game interfaces and separate host and guest state. The build check validates the descriptor, absence of custom controls, icon, file list and packaged bytes. Only the files needed by FS25 go into the ZIP.
 
-Run `lua tests/simulation.lua --sweep` for the extended Wear Track test. It compares the recorded tire segments with the points sent for display at 36 angles and three tire widths. It also checks recovery, camera return, loading and guest synchronization. Check the visible result in FS25.
+Run `lua tests/simulation.lua --sweep` for the extended Wear Track test. It checks that the display covers the original tire paths at 36 angles and three tire widths. It also measures segment use on 20 nearby roads. The tests include recovery, camera return, loading and guest synchronization. Check the visible result in FS25.
 
 ## Preparing a release
 

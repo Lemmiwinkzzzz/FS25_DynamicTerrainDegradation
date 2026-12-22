@@ -2549,6 +2549,7 @@ do
         end
     end
 
+    assert(loadfile("tests/spacing.lua"))(machine,camera,dump,check)
     assert(loadfile("tests/continuity.lua"))(machine,rig,camera,wire,dump,check)
 
     local function countsMatch(s,expected)
