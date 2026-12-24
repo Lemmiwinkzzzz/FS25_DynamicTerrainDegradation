@@ -5,9 +5,9 @@ local function recover(m,months)
     for _=1,120 do m.t:maintenance() end
 end
 
--- Expand each straight chord along the known 25 cm test path. Require
--- original ends, direction and coverage, including every overlapping pass.
-local function replay(m,x,steps)
+-- Compare the multiset of real wheel segments with the segments sent to FS25.
+-- A cut between two points must not count as a segment.
+local function replay(m,x)
     local sys,show=camera(m,x)
     local cut=sys.cutTrack
     local breaks={}
@@ -19,28 +19,18 @@ local function replay(m,x,steps)
         if not stationary then show(200) end
         sys.points,breaks={},{}
         show(x)
-        local segments,n={},0
+        local segments={}
         for i,p in ipairs(sys.points) do
             if i>1 and not breaks[i-1] then
                 local q=sys.points[i-1]
                 assert(p.sign==q.sign and p.id==q.id)
-                local a=math.floor(q.x*1000+.5).."/"..math.floor(q.z*1000+.5)
-                local b=math.floor(p.x*1000+.5).."/"..math.floor(p.z*1000+.5)
-                if steps then
-                    local nextPoint=assert(steps[p.sign.."/"..a])
-                    if b~=nextPoint then
-                        -- At this spacing a 66 cm chord can span only two steps.
-                        assert(steps[p.sign.."/"..nextPoint]==b)
-                        segments[#segments+1]=p.sign.."/"..a.."/"..nextPoint
-                        a=nextPoint
-                    end
-                end
-                segments[#segments+1]=p.sign.."/"..a.."/"..b
-                n=n+1
+                segments[#segments+1]=string.format("%d/%d/%d/%d/%d",p.sign,
+                    math.floor(q.x*1000+.5),math.floor(q.z*1000+.5),
+                    math.floor(p.x*1000+.5),math.floor(p.z*1000+.5))
             end
         end
         table.sort(segments)
-        return table.concat(segments,";"),n
+        return table.concat(segments,";"),#segments
     end
 end
 
@@ -50,7 +40,7 @@ local function diagonal(angle,width,ai,stride)
     local _,pair=rig(m,ai)
     local dx,dz=math.sin(math.rad(angle)),math.cos(math.rad(angle))
     m.env.localDirectionToWorld=function(_,x,y,z) return dz*x+dx*z,y,-dx*x+dz*z end
-    local expected,steps={},{}
+    local expected={}
     for pass=1,20 do
         m.t:advance(6100)
         local previous={}
@@ -64,11 +54,7 @@ local function diagonal(angle,width,ai,stride)
                 wheel.physics.width,w.destructionNodes[1].width=width,width
                 if pass==20 then
                     local pt=math.floor(x*1000+.5).."/"..math.floor(z*1000+.5)
-                    if j>0 then
-                        local key=sign.."/"..previous[side]
-                        steps[key]=pt
-                        expected[#expected+1]=key.."/"..pt
-                    end
+                    if j>0 then expected[#expected+1]=sign.."/"..previous[side].."/"..pt end
                     previous[side]=pt
                 end
             end
@@ -83,7 +69,7 @@ local function diagonal(angle,width,ai,stride)
     m.t:finishWear()
     local guest=machine(false,{})
     local sync=wire(m,guest)
-    local draw=replay(m,0,steps)
+    local draw=replay(m,0)
     for month,copies in ipairs({11,6,1,0}) do
         if month>1 then recover(m,1) end
         sync()
@@ -92,15 +78,15 @@ local function diagonal(angle,width,ai,stride)
         table.sort(wanted)
         local stationary=draw(true)
         local actual,n=draw()
-        check(actual==table.concat(wanted,";") and (copies==0 or n<#wanted),string.format(
-            "%d degrees, %d mm, month %d: %d segments cover %d original steps after camera return",
+        check(actual==table.concat(wanted,";"),string.format(
+            "%d degrees, %d mm, month %d: %d/%d original segments after camera return",
             angle,math.floor(width*1000+.5),month-1,n,#wanted))
         assert(actual==stationary,"stationary recovery differs from a fresh replay")
         assert(dump(m.t)==dump(guest.t))
         if copies==1 then
             assert(m.t:save())
             local restored=machine(true,file)
-            check(replay(restored,0,steps)()==actual and replay(guest,0,steps)()==actual,
+            check(replay(restored,0)()==actual and replay(guest,0)()==actual,
                 "last diagonal pair survives save, reload and guest synchronization")
         end
     end

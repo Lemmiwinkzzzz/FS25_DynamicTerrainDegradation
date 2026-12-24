@@ -6,12 +6,6 @@ local MAX_VISITS=256
 local STARTUP_DELAY_MS=3000
 local REFRESH_AFTER_MS=5000
 local WEAR_OPACITY=1.30
--- Positions and widths are in millimetres. Surface heights are in metres.
-local MAX_SPAN=660
-local MAX_DRIFT=1.5
-local MAX_HEIGHT_ERROR=.003
-local MAX_EDGE_SHIFT=3
-local STOP_STEP=180 -- Match the wheel sampling distance in Runtime.lua.
 
 -- Keep a small pool of disconnected strips. Never borrow a vehicle's ID.
 local function acquire(w,l)
@@ -28,29 +22,6 @@ local function acquire(w,l)
     end
 end
 
--- Simplify one saved section at a time. Keeping both endpoints lets a
--- brush edit or recovery remove the section independently of its neighbors.
-local function straight(l,h)
-    local n=#l-1
-    local dx,dz=l[n]-l[1],l[n+1]-l[2]
-    local length2=dx*dx+dz*dz
-    if length2==0 or length2>MAX_SPAN*MAX_SPAN then return false end
-    -- Preserve short stopping steps, including provisional wheel tails.
-    local tx,tz=l[n]-l[n-2],l[n+1]-l[n-1]
-    if tx*tx+tz*tz<STOP_STEP*STOP_STEP then return false end
-    local dy=h[n]-h[1]
-    local prior=0
-    for i=3,n-2,2 do
-        local x,z=l[i]-l[1],l[i+1]-l[2]
-        local along=x*dx+z*dz
-        local cross=x*dz-z*dx
-        if along<=prior or along>=length2 or cross*cross>MAX_DRIFT*MAX_DRIFT*length2
-            or math.abs(h[i]-h[1]-dy*along/length2)>MAX_HEIGHT_ERROR then return false end
-        prior=along
-    end
-    return true
-end
-
 local function draw(self,w,id,job,skip,heights)
     local e,l=job.entry,job.line
     local r,g,b,blend,native=self:treadColor(e.key)
@@ -63,34 +34,11 @@ local function draw(self,w,id,job,skip,heights)
     local alpha=math.min(1,l.alpha*.001*profile.alpha*WEAR_OPACITY)
     local ux,uz=l.ux*.001,l.uz*.001
     local uy=math.sqrt(math.max(0,1-ux*ux-uz*uz))
-    -- The first point of a joined section was already submitted. Keep
-    -- the first new sample if the surface appearance or tire tilt changed.
-    local tip=w.tip
-    if skip and #l>4 then heights[1]=tip.y end
-    local simplify=#l>4 and straight(l,heights)
-    if simplify and skip then
-        simplify=tip.r==r and tip.g==g and tip.b==b and tip.blend==blend
-            and tip.alpha==alpha and tip.depth==depth
-        if simplify and (ux~=tip.ux or uz~=tip.uz) then
-            -- Limit the change in tilt at half the tire width.
-            local dx,dy,dz=ux-tip.ux,uy-tip.uy,uz-tip.uz
-            local tilt=dx*dx+dy*dy+dz*dz
-            simplify=tilt*l.width*l.width<=4*MAX_EDGE_SHIFT*MAX_EDGE_SHIFT
-        end
-    end
-    if job.follow and #job.follow.line>4 then
-        tip=tip or {}
-        w.tip=tip
-        tip.y,tip.ux,tip.uy,tip.uz=heights[#l-1],ux,uy,uz
-        tip.r,tip.g,tip.b,tip.blend,tip.alpha,tip.depth=r,g,b,blend,alpha,depth
-    end
-    local stride=simplify and #l-2 or 2
-    for n=skip and 1+stride or 1,#l,stride do
+    for n=skip and 3 or 1,#l,2 do
         local x,z=l[n]*.001,l[n+1]*.001
         local y=heights[n]
         addTrackPoint(w.id,id,x,y,z,ux,uy,uz,r,g,b,alpha,depth,l.sign,true,blend)
     end
-    return simplify and 1 or #l/2-1
 end
 
 local function endpoint(l,i)
@@ -179,38 +127,24 @@ local function replay(self,w,v)
             end
             w.noSlot=nil
             local skip=false
-            local before,segments=budget,0
             while current(w,v,j) and #j.line/2<=budget do
                 local heights=self:wearHeights(w,v,j.line,skip)
                 if not heights then break end
-                segments=segments+draw(self,w,id,j,skip,heights)
-                -- Charge the original samples to bound work even on straight roads.
-                budget=budget-(#j.line/2-(skip and 1 or 0))
+                draw(self,w,id,j,skip,heights)
+                local used=#j.line/2-(skip and 1 or 0)
+                budget=budget-used
+                w.submitted=(w.submitted or 0)+used
                 v.drawn=true
                 j.line.shown=v.id
                 j,skip=j.follow,true
             end
-            if skip then
-                cutTrack(w.id,id)
-                -- One additional starting point per uninterrupted strip.
-                w.submitted=(w.submitted or 0)+segments+1
-                w.segments=(w.segments or 0)+segments
-                w.original=(w.original or 0)+before-budget-1
-            end
+            if skip then cutTrack(w.id,id) end
             if current(w,v,j) then
                 v.resume=j
                 break
             end
         end
     end
-end
-
-local function report(w,label)
-    print(string.format("[DTD] Wear Tracks. %s. %d points submitted. %d segments for %d recorded steps.",
-        label,w.submitted-(w.refreshBase or 0),w.segments-(w.refreshSegments or 0),
-        w.original-(w.refreshOriginal or 0)))
-    w.refreshBase,w.refreshSegments,w.refreshOriginal=nil,nil,nil
-    w.reported=true
 end
 
 local function update(self,w,dt)
@@ -254,7 +188,7 @@ local function update(self,w,dt)
         print(string.format("[DTD] Wear Tracks. Automatic refresh after %d ms of gameplay. Cleared %d startup tiles.",
             REFRESH_AFTER_MS,cleared))
         if cleared>0 then
-            w.refreshBase,w.refreshSegments,w.refreshOriginal=w.submitted,w.segments,w.original
+            w.refreshBase=w.submitted
             return -- Start the new visit on the next update, after the clear.
         end
     end
@@ -292,9 +226,11 @@ local function update(self,w,dt)
         self:recheckWearHeights(w,review)
     elseif not selected then
         if w.refreshBase and not next(w.pending) then
-            report(w,"Refresh finished")
+            print(string.format("[DTD] Wear Tracks. Refresh finished. %d points submitted.",w.submitted-w.refreshBase))
+            w.refreshBase,w.reported=nil,true
         elseif w.submitted and not w.reported and not next(w.pending) then
-            report(w,"First nearby replay finished")
+            print(string.format("[DTD] Wear Tracks. First nearby replay finished. %d points submitted.",w.submitted))
+            w.reported=true
         end
         w.wait=200
     end
