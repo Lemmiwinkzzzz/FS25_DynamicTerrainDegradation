@@ -1,14 +1,25 @@
-# Player-hosted tests for 0.3.0.21
+# Player-hosted tests for 0.3.1.0
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
-**Use a copy of the complete save folder.** The host writes terrain format 9 and Wear Track format 2. Restore the backup before you return to an earlier build. Enable tire marks on both PCs. Check both logs for `[DTD] Dynamic Terrain Degradation 0.3.0.21 ready`.
+**Use a copy of the complete save folder.** The host writes terrain format 9 and Wear Track format 2. Restore the backup before you return to an earlier build. Enable tire marks on both PCs. Check both logs for `[DTD] Dynamic Terrain Degradation 0.3.1.0 ready`.
 
-Unless a test specifies another condition, use dry ground at 0.000 wetness and fresh grass with 0.60 softness. The host log reports the wetness when it enters a new range and when it reaches 0 or 1. A wet range entry alone does not mean the ground has reached 1.000.
+Unless a test specifies another condition, use a map without snow cover, dry ground at 0.000 wetness and fresh grass with 0.60 softness. The host log reports the wetness when it enters a new range and when it reaches 0 or 1. A wet range entry alone does not mean the ground has reached 1.000.
+
+## Snow and recovery
+
+1. Load a copy of a farm with snow enabled. Before snowfall, make two short paths at light wear. Note the time of the last pass and photograph the paths. If the ground already has snow, make both paths now and start with a full month left on each timer.
+2. Check the host log for `[DTD] Snow cover. Recovery paused across the map.` Note how much of the first idle month has elapsed. Use a blade from the side to clear one path. Keep all wheels off both paths to avoid resetting their timers. Leave the other path covered.
+3. Sleep through at least one month with continuous global snow cover. Save, reload and connect a guest. Check for the pause message on reload. The cleared path should still have its dirt and Wear Tracks. Snow can hide marks on the other path. Check both paths just after the thaw.
+4. While recovery is paused, drive repeatedly on a separate strip. Confirm that traffic still causes wear. Mud can dry to dirt if ground wetness drops. Paint gravel across part of this strip and check that it stays after recovery.
+5. Check the host log for `[DTD] Snow cover gone. Recovery resumed across the map.` Both idle paths should resume from their previous progress. If half a month elapsed before snowfall, the original texture should return and the Wear Tracks should disappear after another half month. Check for plant regrowth one recovery month later. Compare the host and guest.
+6. Repeat a normal recovery cycle on a save without snow. Use the [recovery table](GUIDE.md#recovery-on-wild-ground). Confirm that the host and guest see the same changes.
+
+If the pause ends early, keep the host log and the save file `modSettings/DynamicTerrainDegradation.xml`. Record the time of each pause and thaw. Each interval with zero global snow height counts toward recovery.
 
 ## Diagonal Wear Tracks
 
-Use fresh ground for this test. An old save can have gaps where an earlier version did not record a section. Version 0.3.0.21 cannot recreate that missing part.
+Use fresh ground for this test. An old save can have gaps where an earlier version did not record a section. The mod cannot recreate that missing part.
 
 1. Use a tractor with wide tires. The simulation used 700 mm tires at 32 degrees to a map axis. A similar diagonal route across level grass is sufficient for the visual test.
 2. Follow the same line until heavy wear appears. On the dry grass specified above, this takes 20 passes. Make a second path with a slight bend. Vary the speed and wheel position a little on that path.
@@ -21,7 +32,7 @@ Use fresh ground for this test. An old save can have gaps where an earlier versi
 
 ## Wear Track reload test
 
-**Pass condition for 0.3.0.21** — Saved tire patterns appear while the camera stays still. No drive or camera jump is necessary.
+**Pass condition for 0.3.1.0** — Saved tire patterns appear while the camera stays still. No drive or camera jump is necessary.
 
 1. Use the same save and camera position that showed the problem. Confirm that the road has saved `wearTracks` entries in `savegameN/modSettings/DynamicTerrainDegradation.xml`. Keep vehicles off the road.
 2. Load the farm. Close the menus. Stay near the road and keep the camera still for 10 seconds. For a guest, start the check after the initial transfer. Busy areas can take longer to draw.
@@ -63,7 +74,7 @@ Use a copy of a wet save that contains recorded Wear Tracks. Keep the map, tire 
 
 A stable rut can have a negative offset and `redraw false`. The first draw already used the measured height. Zero hits means the game supplied no usable displacement reading. The number of submitted points alone cannot confirm that the player saw the treads.
 
-## Wear Tracks in 0.3.0.21
+## Wear Tracks in 0.3.1.0
 
 1. Drive a shallow S curve over fresh grass. Follow the same line each time. Save and reload after pass 9. Walk to the strip. There should be no saved lines. Repeat after pass 10. Check for one pair of curved treads.
 2. Check each PC near the path. Look in `log.txt` for `[DTD] Wear Tracks. Private ID` and `First nearby replay finished`. The private ID must differ from the game ID if both appear. If the log shows `(assumed)`, check that the tread pattern and scale match the tires. Record any `Wear Track display paused` message or Lua error.

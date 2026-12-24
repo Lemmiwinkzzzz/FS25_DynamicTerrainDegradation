@@ -9,13 +9,13 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.0.21 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.3.1.0 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before you upgrade.** Version 0.3.0.21 keeps terrain format 9. It reads Wear Track formats 1 and 2 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
+**Back up the save before you upgrade.** Version 0.3.1.0 keeps terrain format 9. It reads Wear Track formats 1 and 2 and writes format 2. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
 
 The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
@@ -29,7 +29,7 @@ One vehicle and its attachments count as one pass over a spot in six seconds. Ot
 
 **Pass four clears eligible ground cover under the tires at every softness.** This includes wild grass, meadow and plants that the map registers as decorative or paintable foliage. Check the layer names in the log after `[DTD] Registered ground cover`. When a tire hits a registered decorative plant, the mod checks the four squares that share an edge with the worn square. It clears only matching layers and plant states. This check stops after one step. Two separate plants with the same state can both clear. Branches from plants outside this area can still extend into the track. Trees, static objects and field rules remain unchanged.
 
-The host records the original softness of each half-metre square on the first pass. The original softness stays fixed when the mod paints dirt or mud. The following tables assume dry ground. Grass at 0.60 sets the baseline.
+The host records the original softness of each half-metre square on the first pass. The original softness stays fixed when the mod paints dirt or mud. The following tables assume dry ground and no snow cover. Grass at 0.60 sets the baseline.
 
 | Original softness | Wear and depth factor | Light dirt | Moderate dirt | Established path | Opacity factor |
 | --- | --- | --- | --- | --- | --- |
@@ -91,7 +91,7 @@ The mod interpolates between rows. The counts assume constant wetness. Each pass
 - The mod first checks for an eligible mud layer on the original ground. Otherwise it uses a map mud mapping or a recognized mud layer. For a combined brush, the mod uses the first suitable member. Without a suitable mud layer, the selected dirt stays in use. The mod adds no textures.
 - Between 0.35 and 0.65, existing mud stays in place until recovery or drying. New dirt paths can form.
 - At 0.35 or lower, the host processes up to two muddy cells per update. An active path returns to its selected dry soil. Drying preserves the width, wear and recovery date. Large areas can take time to dry. The original ground returns during normal recovery.
-- If a wetness reading is missing or outside the supported range, the host uses dry tread and wear values. Automatic drying waits for a valid reading. Monthly recovery continues.
+- If a wetness reading is missing or outside the supported range, the host uses dry tread and wear values. Automatic drying waits for a valid reading. Snow cover still controls recovery.
 
 These changes apply to eligible ground outside fields. The mod does not set tire friction, vehicle mass or ground height. Map materials can have different physical properties. Check vehicle behavior on each map.
 
@@ -130,9 +130,9 @@ The table assumes that both tires follow the same route on grass with 0.60 softn
 
 The host counts real crossings. A pass on wet ground can add more wear but still adds only one pair. Softer ground can require fewer passes. Changes in ground wetness during recovery do not change the recorded counts.
 
-In version 0.3.0.21, a wide tire can use more than one half-metre square during the same crossing. The host records each section of the tire path once. When two squares qualify, the host prefers the more worn square. If the tire moves off that square, the other square can continue the line while it remains under the tire. This does not add wear or move the tire path.
+A wide tire can use more than one half-metre square during the same crossing. The host records each section of the tire path once. When two squares qualify, the host prefers the more worn square. If the tire moves off that square, the other square can continue the line while it remains under the tire. This does not add wear or move the tire path.
 
-Each full month without traffic removes the oldest lines first. On the dry example above, the host keeps passes 15 through 20 after one month. It keeps only pass 20 after two months. The original surface returns after three months and the last pair disappears. Recovery removes complete lines at each stage. A new ground texture clears the old history in the edited area.
+Each full month of recovery removes the oldest lines first. On the dry example above, the host keeps passes 15 through 20 after one month. It keeps only pass 20 after two months. The original surface returns after three months and the last pair disappears. Recovery removes complete lines at each stage. A new ground texture clears the old history in the edited area.
 
 If adjacent squares recover at different rates, a worn square can keep one extra section until the next recovery check. Both ends must match the same tire pass in adjacent squares that still have wear. The mod cannot fill a gap where no section was recorded. Fully restored ground and player edits can still interrupt the path. See the [diagonal track test](TESTING.md#diagonal-wear-tracks).
 
@@ -161,11 +161,21 @@ The host selects a material in this order.
 
 The mod does not search the surrounding area or add textures. It checks the result of each paint operation. Look for `[DTD] Map dirt` and `[DTD] Verified dirt layer` in the host log.
 
+### Snow and recovery
+
+Snow cover pauses recovery across the entire map. Plowing or salting a road does not restart recovery there. When the global snow height returns to zero, recovery resumes even if isolated snow piles remain.
+
+The host preserves the time left until the next stage. If a path had half a month left before snowfall, it still needs half a month after the thaw. Sleeping, saving and loading during snow cover do not consume that time. The pause applies to ground textures, vegetation, Wear Tracks and the mod's field restoration timers. FS25 continues to manage normal crop growth and Fleeting Tracks.
+
+Players and AI can still wear down the ground. A new pass restarts the timer for that spot. Ground wetness still controls wear, mud and tread appearance. Mud can dry to dirt during the pause. Landscaping still replaces previous wear.
+
+The host reads the global snow height once per update. A positive value pauses recovery. A zero reading sets the starting time for the next clear interval. If the reading is missing or invalid, the host keeps the last valid state for this session. Recovery runs normally on maps that never report a height. See the [snow test](TESTING.md#snow-and-recovery).
+
 ### Recovery on wild ground
 
-Each full in-game month without traffic reverses one stage of wear. When the original ground texture returns, the mod asks FS25 to remove tire marks from the recovered area. No vehicle movement is necessary.
+Each full month without traffic or global snow cover reverses one stage of wear. When the original ground texture returns, the mod asks FS25 to remove tire marks from the recovered area. No vehicle movement is necessary.
 
-| Months since the last pass on an established path | Ground condition | Stored passes at 0.60 |
+| Months of recovery on an established path | Ground condition | Stored passes at 0.60 |
 | --- | --- | --- |
 | 1 | The shoulders recover and approximately half the center plants return | 15 |
 | 2 | The rest of the center recovers, leaving two tire lines | 10 |
@@ -182,7 +192,7 @@ A new pass adds to the reduced count and restarts the monthly timer. For example
 
 - AI workers and their attachments can wear down wild ground cover. On fields, FS25 handles tire impressions. AI wheels do not add crop damage or change the recovery timer for crops and planted grass.
 - If FS25 permits crop destruction, a player using ordinary tires can damage eligible crops or planted grass on the fourth pass. Care tires do not count toward this damage. Field ground retains its original type.
-- Damaged standing crops can recover after three in-game months. Planted grass can recover after one. New field work or a change of crop can cancel restoration.
+- Planted grass needs one snow-free month to recover. Damaged standing crops need three. New field work or a change of crop can cancel restoration.
 - The mod does not change harvesting, mowing or contract requirements. Normal implement work still changes crops.
 
 ## When a guest joins
@@ -231,6 +241,7 @@ The visible mud surface can differ from the collision surface. The [wet reload t
 ### GIANTS references
 
 - [WheelPhysics](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=93&class=909) uses the terrain displacement collision flag. [raycastClosest](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=engine&category=19&function=516) gives the hit position for a collision mask. [getTerrainHeightAtWorldPos](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=engine&category=28&function=811) supplies the normal height.
+- [WheelDestruction](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=93&class=906#destroySnowArea12288) shows the distinction between global snow height and the amount of snow under a wheel.
 - [Wheels](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=78&class=826) shows how FS25 reads ground wetness.
 - [WheelEffects](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=93&class=907) shows how FS25 loads the tire pattern and registers the tire node.
 - [TireTracks](https://gdn.giants-software.com/documentation_scripting_fs25.php?version=script&category=78&class=811) shows how the wheel supplies the renderer with the ground attributes.
@@ -239,8 +250,7 @@ The visible mud surface can differ from the collision surface. The [wet reload t
 
 ## Planned improvements
 
-- **Reduce the number of segments on straight paths.** Test longer spacing between replay points on straight sections. Keep points close together on bends and changes in slope. Preserve the original tire lines, ends, tread patterns and gaps. Compare segment counts and visible detail on a busy farm before changing the replay code. Version 0.3.0.21 keeps the current spacing.
-- **Pause recovery while snow covers the ground.** Keep the current wear level, ground texture, vegetation and Wear Tracks in each snow-covered area. When the snow melts, resume recovery from the same point. Exclude the time under snow from the recovery period.
+- **Fleeting Tracks (planned for 0.4.0.0).** Save ordinary tire marks between sessions and include AI traffic where FS25 supplies the tracks. Keep the game's normal limit for these marks.
 
 ## Build and verify
 

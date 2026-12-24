@@ -16,6 +16,17 @@ function T:setWetness(value)
 end
 
 function T:updateWeather(dt)
+    -- Read the global height before every host calendar step, even during
+    -- fast forward. Local plowing and snow piles must not change recovery.
+    local snow=g_currentMission.snowSystem
+    local height=snow and snow.height
+    -- Keep the last valid state if the reading is temporarily unavailable.
+    if T.finite(height) and height>=0 and self.snowPaused~=(height>0) then
+        self.snowPaused=height>0
+        print(self.snowPaused and "[DTD] Snow cover. Recovery paused across the map."
+            or "[DTD] Snow cover gone. Recovery resumed across the map.")
+    end
+
     self.weatherWait=(self.weatherWait or 0)-dt
     if self.weatherWait>0 then return end
     self.weatherWait=500
@@ -76,7 +87,10 @@ function T:dryMud()
         local c=self.muddy[self.dryCursor]
         if not c then break end
         local active=c.paint>0 or (c.cover or 0)>self.months+1e-6 or self:sharedPaint(c,true)
-        local ok=self:paintCell(c,active and T.light or 0,false,true)
+        -- An expired shoulder awaiting its sweep can dry to dirt during
+        -- snow cover, but only recovery may restore the original surface.
+        local stage=(active or self.snowPaused) and T.light or 0
+        local ok=self:paintCell(c,stage,false,true)
         if ok==false then self:forgetEdit(c) end
         if self.muddy[self.dryCursor]==c then self.dryCursor=self.dryCursor+1 end
     end

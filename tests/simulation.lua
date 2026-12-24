@@ -12,7 +12,7 @@ local function clone(value)
     for k,v in pairs(value) do out[k]=clone(v) end
     return out
 end
-local function machine(host,storage,terrain)
+local function machine(host,storage,terrain,snowSystem)
     local env=setmetatable({}, {__index=_G})
     local history=storage["savegame1/modSettings/DynamicTerrainDegradation.xml"]
         or storage["savegame1/modSettings/DynamicFarmTrails.xml"]
@@ -35,7 +35,7 @@ local function machine(host,storage,terrain)
     local fruits={fruit("GRASS",1),fruit("MEADOW",2),fruit("WHEAT",3),fruit("OAT",4)}
     env.g_fruitTypeManager={fruitTypes=fruits}
     env.g_currentMission={missionInfo={savegameDirectory="savegame1"},terrainRootNode=1,
-        environment={currentDay=1,daysPerPeriod=1,dayTime=0},
+        snowSystem=snowSystem,environment={currentDay=1,daysPerPeriod=1,dayTime=0},
         foliageSystem={decoFoliages={{layerName="shrubs",terrainDataPlaneId=5,startStateChannel=0,numStateChannels=4}}}}
     env.getTerrainHeightAtWorldPos=function() return 0 end
     env.getTerrainAttributesAtWorldPos=function(_,x,y,z) local c=at(x,z); return 0,0,0,c.depth,c.material end
@@ -2549,6 +2549,7 @@ do
         end
     end
 
+    assert(loadfile("tests/winter.lua"))(machine,record,wire,dump,check)
     assert(loadfile("tests/continuity.lua"))(machine,rig,camera,wire,dump,check)
 
     local function countsMatch(s,expected)

@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.3.0.21"}
+DTD = {version = "0.3.1.0"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -61,6 +61,7 @@ function T:reset()
     self.palette,self.remoteColors,self.remoteSoftness=nil,{},{}
     self.remoteMud,self.muddy,self.dryCursor={},{},1
     self.weatherWait,self.weatherState=nil,nil
+    self.snowPaused=false
     self:setWetness(0)
     self.soilMemory=setmetatable({},{__mode="k"})
     self.previews=setmetatable({},{__mode="k"})
@@ -77,7 +78,11 @@ end
 
 function T:advance(dt, day, length)
     self.tick = self.tick + dt
-    if day then
+    if self.snowPaused then
+        -- The first clear update sets a fresh calendar reference. A sleep
+        -- that ends at thaw must not add the intervening days to recovery.
+        self.lastDay=nil
+    elseif day then
         local delta = math.max(0,day-(self.lastDay or day))
         self.days,self.months = self.days+delta,self.months+delta/math.max(1,length)
         self.lastDay = day
@@ -319,7 +324,8 @@ local function clearRecoveredTracks(self,c)
 end
 
 function T:recover(c)
-    if c.retryPaint and self.tick<c.retryPaint then return end
+    -- A returning wheel can reach a pending recovery before the next sweep.
+    if self.snowPaused or (c.retryPaint and self.tick<c.retryPaint) then return end
     local elapsed=math.floor(self.months-c.months+1e-6)
     -- A half-metre plant cell can recover before its shared paint position.
     if c.feather and c.feather<=self.months+1e-6 then c.feather=nil end
@@ -399,6 +405,7 @@ function T:maintenance()
         if self.order[self.editCursor]==c then self.editCursor=self.editCursor+1 end
         if full then break end
     end
+    if self.snowPaused then return end
     local n = #self.order
     local quota = math.min(n,128,math.max(8,math.ceil(n/100)))
     local now=self.months+1e-6
