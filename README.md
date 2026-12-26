@@ -19,7 +19,7 @@ Dynamic Terrain Degradation introduces persistent terrain wear to Farming Simula
 - **Weather effects** — Wet ground wears faster, produces darker tire impressions and can develop into mud where suitable map textures are available.
 - **Wear Tracks** — Worn paths keep the tread patterns, widths and curves of the tires that made them. The oldest marks disappear first as the ground recovers.
 - **Fleeting Tracks** — Recent tire marks can return when you load a save or join a farm, even after a single pass. New traffic gradually replaces them.
-- **Natural recovery** — Unused paths gradually narrow, recover their original ground texture and regrow vegetation.
+- **Natural recovery** — Paths keep their wear for the first month without traffic. They then gradually narrow, recover their original ground texture and regrow vegetation.
 - **Snow cover** — Recovery pauses across the map, including on plowed roads. It resumes when the snow melts.
 - **AI compatibility** — AI vehicles and their equipment can leave tire marks and wear down paths. DTD protects crops and planted grass from AI tire damage.
 - **Savegame persistence** — The host saves terrain wear, recovery progress and both types of tire marks with the farm.

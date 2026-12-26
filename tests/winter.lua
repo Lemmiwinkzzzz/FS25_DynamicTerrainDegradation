@@ -75,16 +75,20 @@ do
         assert(dump(guest.t)==dump(r))
     end
     after(25)
-    check(r.months==1 and r.cells[k].paint==r.medium and #r.traces.cells[k].lines==6
+    check(r.months==1 and r.cells[k].paint==r.heavy and dump(r)==before
+        and reload.land(3,1).paint==255 and guest.land(3,1).paint==255,
+        "the remaining half of the delay finishes after thaw without narrowing the road")
+    after(27)
+    check(r.months==2 and r.cells[k].paint==r.medium and #r.traces.cells[k].lines==6
         and reload.land(3,1).paint==0 and guest.land(3,1).paint==0,
-        "one more half month removes the oldest five crossings despite a local snow pile")
-    after(29)
-    check(r.months==3 and not r.traces.cells[k] and reload.land(-2,1).paint==0
-        and guest.land(-2,1).paint==0 and reload.land(-2,1)[2][1]==0,
-        "host and guest remove Wear Tracks at three snow-free months")
+        "month two removes the oldest five crossings despite a local snow pile")
     after(31)
+    check(r.months==4 and not r.traces.cells[k] and reload.land(-2,1).paint==0
+        and guest.land(-2,1).paint==0 and reload.land(-2,1)[2][1]==0,
+        "host and guest remove Wear Tracks at four snow-free months")
+    after(33)
     check(reload.land(-2,1)[2][1]==5 and guest.land(-2,1)[2][1]==5 and #r.order==0,
-        "host and guest restore plants at four snow-free months")
+        "host and guest restore plants at five snow-free months")
 end
 
 -- Use real wetness updates while recovery is paused. Keep the timer for
@@ -122,7 +126,10 @@ do
     moveDay(m,18)
     moveDay(m,19)
     for _=1,32 do t:maintenance() end
-    check(spot.layers[1][4]==255 and dump(t)=="","winter traffic starts its first idle month at thaw")
+    check(spot.layers[1][4]==255 and dump(t)==saved,"winter traffic keeps its full delay after thaw")
+    moveDay(m,20)
+    for _=1,32 do t:maintenance() end
+    check(dump(t)=="","winter traffic loses light Wear Tracks after the second clear month")
 end
 
 -- A deadline can pass before its block is scanned. Check all three
@@ -138,18 +145,18 @@ do
     local tire=t.cells[t.id(-2,1)]
     local edge=m.land(3,1)
     assert(tire.paint==t.heavy and edge.layers[1][0]==255)
-    t:advance(16,2,1)
+    t:advance(16,3,1)
     snow.height=.1
     wetness=0
-    moveDay(m,2,500)
+    moveDay(m,3,500)
     for _=1,64 do t:update(16) end
     check(tire.paint==t.heavy and edge.paint==255 and #t.muddy==0,
         "pending recovery cannot clear a drying shoulder under snow")
     t:pass(-2,1,{},true)
-    check(tire.n==17 and tire.paint==t.heavy and tire.months==1,
+    check(tire.n==17 and tire.paint==t.heavy and tire.months==3,
         "new traffic cannot trigger overdue recovery on a snowy road")
     snow.height=0
-    moveDay(m,2)
+    moveDay(m,3)
     for _=1,32 do t:maintenance() end
     check(edge.paint==0 and tire.paint==t.heavy,
         "after thaw only the shoulder is due at the new crossing")

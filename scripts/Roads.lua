@@ -49,7 +49,7 @@ function T:indirect(i,j,verified)
 end
 
 local function extend(self,c,soil,duration,verified)
-    local deadline=self.months+duration
+    local deadline=self.months+T.recoveryDelay+duration
     if c.cover and c.cover>=deadline and not self:needsMud(c) then return true end
     if not c.slot then self:insert(c) end
     c.soil=c.soil or soil
@@ -82,7 +82,7 @@ function T.plantRank(i,j)
 end
 
 local function clearPlants(self,c,duration,cropsChecked)
-    local due=self.months+duration
+    local due=self.months+T.recoveryDelay+duration
     if c.feather and c.feather>self.months+1e-6 then
         c.feather=math.max(c.feather,due)
         return

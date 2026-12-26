@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.4.0.0"}
+DTD = {version = "0.4.0.1"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -14,6 +14,7 @@ local WEAR_PASSES=stages[1].passes
 -- A negative value permits vegetation changes only. Fields use neutral treads.
 T.maxPasses=50 -- Firm ground reaches heavy at 40 and clears both shoulders at 50.
 T.neutral=600
+T.recoveryDelay=1 -- Snow-free months after traffic on non-field ground.
 T.plantsOnly=-1
 local profiles={}
 function T.profile(softness)
@@ -159,7 +160,9 @@ function T:checkEdit(c)
 end
 
 function T:clockStamp(c)
-    c.days,c.months = self.days,self.months
+    -- Store the start of recovery in the existing save field. Only traffic
+    -- adds the delay. Subsequent stages advance from that date each month.
+    c.days,c.months = self.days,self.months+(c.kind=="wild" and T.recoveryDelay or 0)
     self:schedule(c)
 end
 
@@ -273,7 +276,8 @@ end
 -- The recovery sweep can reach adjacent cells on different frames.
 -- Use the stage due at the same time on both sides of a tire segment.
 function T:dueStage(c,elapsed)
-    local index=dirtStage(c.paint)-(elapsed or math.floor(self.months-c.months+1e-6))
+    -- A neighbor still in its delay must keep its current stage.
+    local index=dirtStage(c.paint)-math.max(0,elapsed or math.floor(self.months-c.months+1e-6))
     return stages[index],index
 end
 

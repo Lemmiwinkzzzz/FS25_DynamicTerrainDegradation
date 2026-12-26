@@ -9,13 +9,15 @@
 1. Back up your save. Terrain and foliage changes can remain on the map after you remove the mod.
 2. Download [the development ZIP](./FS25_DynamicTerrainDegradation.zip?raw=true) for this guide or get the [latest release](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation/releases/latest). Leave it zipped and put the same file in each player's `Documents\My Games\FarmingSimulator2025\mods` folder. GitHub's **Code → Download ZIP** contains the source repository.
 3. Select **Dynamic Terrain Degradation** for the save. For consistent results, enable only one mod that changes vegetation under tires.
-4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.4.0.0 ready`. The host and guests must use the same ZIP.
+4. Check each player's `log.txt` for `[DTD] Dynamic Terrain Degradation 0.4.0.1 ready`. The host and guests must use the same ZIP.
 
 ## Updates and existing saves
 
 Silo can use the [GitHub repository link](https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation) in the ZIP to check for releases. If you install updates manually, replace the ZIP on every PC.
 
-**Back up the save before you upgrade.** Version 0.4.0.0 keeps terrain format 9. It reads Wear Track formats 1 and 2 and writes format 2. It adds an optional Fleeting Track section in format 1. Earlier saves start with no Fleeting Tracks. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
+**Back up the save before you upgrade.** Version 0.4.0.1 keeps terrain format 9. It reads Wear Track formats 1 and 2 and writes format 2. It keeps Fleeting Track format 1. Saves from before 0.4.0.0 start with no Fleeting Tracks. The host keeps the original lines from older saves. It cannot reconstruct missing crossings. If an old road is already at heavy wear, let it recover one stage before you drive on it to add new lines. Earlier builds can discard the new track records. Restore the backup before you return to an earlier build. Install only one copy of the mod.
+
+Paths from earlier versions keep their saved recovery dates until traffic returns. The first new pass starts the one-month delay on that section. Loading the same save again does not restart the delay.
 
 The host imports earlier pass counts, vegetation records and ground textures. If an older record shows a change to eligible soil but the stage is zero, the host calculates the stage from the saved count and softness. Records without softness use the previous 0.60 baseline. Loading a save does not widen roads or clear more plants. The next qualifying axle crossing supplies the wheel positions. A new pass over a previously worn decorative plant can also clear a remaining matching neighbor.
 
@@ -44,13 +46,13 @@ The dirt columns show the first pass at each stage. The mod interpolates the fac
 
 ### Dry grass example at 0.60 softness
 
-| Passes | Effect | Time to full recovery |
+| Passes | Effect | Snow-free time to full recovery |
 | --- | --- | --- |
-| 1–3 | Tire impressions only, if FS25 draws them | 1 in-game month |
-| 4–9 | Vegetation wears away where present | 1 in-game month |
-| 10–14 | Light wear paints the two tire lines | 2 in-game months |
-| 15–19 | Medium wear fills the center between the tires | 3 in-game months |
-| 20 or more | Heavy wear adds one paint position on each side | 4 in-game months |
+| 1–3 | Tire impressions only, if FS25 draws them | 2 in-game months |
+| 4–9 | Vegetation wears away where present | 2 in-game months |
+| 10–14 | Light wear paints the two tire lines | 3 in-game months |
+| 15–19 | Medium wear fills the center between the tires | 4 in-game months |
+| 20 or more | Heavy wear adds one paint position on each side | 5 in-game months |
 
 ### Road width
 
@@ -132,7 +134,7 @@ The host counts real crossings. A pass on wet ground can add more wear but still
 
 A wide tire can use more than one half-metre square during the same crossing. The host records each section of the tire path once. When two squares qualify, the host prefers the more worn square. If the tire moves off that square, the other square can continue the line while it remains under the tire. This does not add wear or move the tire path.
 
-Each full month of recovery removes the oldest lines first. On the dry example above, the host keeps passes 15 through 20 after one month. It keeps only pass 20 after two months. The original surface returns after three months and the last pair disappears. Recovery removes complete lines at each stage. A new ground texture clears the old history in the edited area.
+In the dry example, all 11 pairs remain after one idle month. After two months, the host keeps passes 15 through 20. After three months, only pass 20 remains. The original surface returns after four months and the last pair disappears. Recovery removes complete lines at each stage. A new ground texture clears the old history in the edited area.
 
 If adjacent squares recover at different rates, a worn square can keep one extra section until the next recovery check. Both ends must match the same tire pass in adjacent squares that still have wear. The mod cannot fill a gap where no section was recorded. Fully restored ground and player edits can still interrupt the path. See the [diagonal track test](TESTING.md#diagonal-wear-tracks).
 
@@ -181,20 +183,21 @@ The host reads the global snow height once per update. A positive value pauses r
 
 ### Recovery on wild ground
 
-Each full month without traffic or global snow cover reverses one stage of wear. When the original ground texture returns, the mod asks FS25 to remove tire marks from the recovered area. No vehicle movement is necessary.
+The first full month without traffic leaves the current wear, road width and Wear Tracks in place. The first recovery step occurs at the end of the second month. Each additional month reverses one more stage. Only time without global snow cover counts. When the original ground texture returns, the mod asks FS25 to remove tire marks from the recovered area. No vehicle movement is necessary.
 
-| Months of recovery on an established path | Ground condition | Stored passes at 0.60 |
+| Idle months after heavy wear | Ground condition | Stored passes at 0.60 |
 | --- | --- | --- |
-| 1 | The shoulders recover and approximately half the center plants return | 15 |
-| 2 | The rest of the center recovers, leaving two tire lines | 10 |
-| 3 | Original ground texture returns and tire marks clear | 4 |
-| 4 | Plants under the tires return where conditions permit | 0 |
+| 1 | The road stays at heavy wear | 20 or more |
+| 2 | The shoulders recover and approximately half the center plants return | 15 |
+| 3 | The rest of the center recovers, leaving two tire lines | 10 |
+| 4 | Original ground texture returns and tire marks clear | 4 |
+| 5 | Plants under the tires return where conditions permit | 0 |
 
-If traffic stops at medium wear, the center plants return after one idle month. Light wear needs one idle month for the ground to recover. Medium wear needs two. If traffic stops before light dirt appears, the mod clears the marks after one idle month. FS25 removes marks by area. Other tire marks inside the same half-metre square can also disappear.
+If traffic stops at medium wear, the center plants return after two idle months. The original ground texture returns after two idle months for light wear and three for medium wear. If traffic stops before dirt appears, DTD clears the wear record after two idle months. FS25 can replace ordinary tire marks earlier. FS25 removes marks by area. Other tire marks inside the same half-metre square can also disappear.
 
 The host checks the texture after painting and again before vegetation returns. If the game cannot confirm the change, the mod retains the record for another attempt. If the ground differs from the last recorded material, the mod leaves the new surface alone.
 
-A new pass adds to the reduced count and restarts the monthly timer. For example, on grass at 0.60, a path that recovers to two tire lines needs five more passes to fill the center. Saving and loading the game preserves the time left until the next stage.
+Each new pass adds wear and restarts the delay on that section. A road used every month can stay at heavy wear. For example, on grass at 0.60, a path that recovers to two tire lines needs five more passes to fill the center. Saving and loading the game preserves the time left until the next stage.
 
 ### Field protection
 

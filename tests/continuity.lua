@@ -70,8 +70,9 @@ local function diagonal(angle,width,ai,stride)
     local guest=machine(false,{})
     local sync=wire(m,guest)
     local draw=replay(m,0)
-    for month,copies in ipairs({11,6,1,0}) do
-        if month>1 then recover(m,1) end
+    for month=0,4 do
+        local copies=({11,11,6,1,0})[month+1]
+        if month>0 then recover(m,1) end
         sync()
         local wanted={}
         for _=1,copies do for _,s in ipairs(expected) do wanted[#wanted+1]=s end end
@@ -80,8 +81,12 @@ local function diagonal(angle,width,ai,stride)
         local actual,n=draw()
         check(actual==table.concat(wanted,";"),string.format(
             "%d degrees, %d mm, month %d: %d/%d original segments after camera return",
-            angle,math.floor(width*1000+.5),month-1,n,#wanted))
-        assert(actual==stationary,"stationary recovery differs from a fresh replay")
+            angle,math.floor(width*1000+.5),month,n,#wanted))
+        if month==1 then
+            assert(stationary=="","the delay should not redraw existing tracks")
+        else
+            assert(actual==stationary,"stationary recovery differs from a fresh replay")
+        end
         assert(dump(m.t)==dump(guest.t))
         if copies==1 then
             assert(m.t:save())
@@ -128,7 +133,7 @@ local function middle(mode,reverse)
     local guest=machine(false,{})
     local sync=wire(m,guest)
     sync()
-    recover(m,1)
+    recover(m,2)
     sync()
     local e=t.traces.cells[t.id(1,1)]
     local expected=mode=="continuous" and 2 or 1

@@ -335,8 +335,8 @@ do
     local old=clone(storage)
     old[T:historyPath()]["trails#age"]="1.5 1.5"
     local loaded=machine(true,old)
-    check(loaded.land(0,0).paint==255 and loaded.t.cells[0].n==15 and loaded.t.cells[0].months==1,
-        "a path already idle for 1.5 months loses one stage on load")
+    check(loaded.land(0,0).paint==255 and loaded.t.cells[0].n==20 and loaded.t.cells[0].months==1,
+        "a path already idle for 1.5 months keeps heavy wear on load")
 end
 local recovered=machine(true,storage)
 local R=recovered.t
@@ -344,20 +344,20 @@ check(R.active and R.settings==nil and #R.order==#T.order
     and R.cells[0].paint==112 and R.marks[0]==20,"persistence round trip")
 local replanted=recovered.plant(4,0,4,4);replanted.ground=2
 local altered=recovered.land(-2,-3);altered.ground=9
-R.months=4
+R.months=5
 R:maintenance()
 check(recovered.land(0,0)[2][1]==5 and recovered.land(0,0).paint==0,"restore original grass after reload")
 check(recovered.land(12,9)[5][1]==7 and recovered.land(12,9)[5][3]==0,"restore decorative coverage precisely")
 check(replanted[4][1]==4 and (not replanted[3] or replanted[3][1]==0),"no restoration over a new crop")
 check(not altered[1] or altered[1][1]==0,"field work cancels recovery")
-for month,stage in ipairs({{72,15,15},{32,10,10},{0,4,nil}}) do
+for month,stage in ipairs({{112,20,20},{72,15,15},{32,10,10},{0,4,nil}}) do
     T.months=month
     T:maintenance(); T:network(100)
-    check(a.paint==(month<3 and 255 or 0) and b.paint==a.paint and T.cells[0].paint==stage[1] and T.cells[0].n==stage[2],
+    check(a.paint==(month<4 and 255 or 0) and b.paint==a.paint and T.cells[0].paint==stage[1] and T.cells[0].n==stage[2],
         "host and guest share dirt stage after month "..month)
     check(T.marks[0]==stage[3] and G.marks[0]==stage[3] and a[2][1]==0 and b[2][1]==0,
         "synchronized tread strength during recovery in month "..month)
-    if month<3 then
+    if month<4 then
         check(not a.erases and not b.erases,"no early track removal in month "..month)
     else
         check(a.erases==1 and b.erases==1 and a.erasedAt==0 and b.erasedAt==0,
@@ -367,12 +367,12 @@ for month,stage in ipairs({{72,15,15},{32,10,10},{0,4,nil}}) do
         check(nativeDepth==.01,"native tread depth restored before vegetation")
     end
 end
-T.months=3.99
+T.months=4.99
 T:maintenance(); T:network(100)
-check(a.paint==0 and b.paint==0 and a[2][1]==0 and b[2][1]==0,"bare ground lasts through the fourth month")
-T.months=4
+check(a.paint==0 and b.paint==0 and a[2][1]==0 and b[2][1]==0,"bare ground lasts through the fifth month")
+T.months=5
 T:maintenance(); T:network(100)
-check(a[2][1]==5 and b[2][1]==5 and b.paint==0 and not G.marks[0],"four-month recovery replicated")
+check(a[2][1]==5 and b[2][1]==5 and b.paint==0 and not G.marks[0],"five-month recovery replicated")
 check(a.erases==1 and b.erases==1 and not grass.erases and not f.erases,
     "vegetation return and planted fields do not trigger additional erases")
 check(deco.erases==1,"vegetation-only wear clears tracks on final recovery")
@@ -403,7 +403,7 @@ for _,old in ipairs({{1,"3 1 2 4 1"},{1,"3 2 2 4 2"},{2,"3 2 4 1"},{3,"1 1"},{3,
     again.t:pass(40,40,{},true)
     check(again.t.active and target[3][1]==1 and again.t.cells[again.t.id(40,40)].n==4,
         "saved field count survives upgrade and reaches the fourth pass")
-    again.t.months=1
+    again.t.months=2
     again.t:maintenance()
     check(again.land(9,2)[2][1]==5,"recovery works within an old boundary after reload")
 end
@@ -589,15 +589,15 @@ do
     check(crop[3][1]==5 and sim.t.cells[sim.t.id(2,0)].n==3,"care tires and blocked foliage do not advance crop wear")
 end
 
-for _,stage in ipairs({{4,0,1},{9,0,1},{10,32,2},{14,32,2},{15,72,3},{19,72,3},{20,112,4},{26,112,4}}) do
+for _,stage in ipairs({{4,0,2},{9,0,2},{10,32,3},{14,32,3},{15,72,4},{19,72,4},{20,112,5},{26,112,5}}) do
     local sim=machine(true,{})
     local field=sim.plant(0,0,2,5)
     local wd=worker(sim,0,0,false)
     travel(sim,wd,stage[1],false)
-    sim.t.months=.99
+    sim.t.months=1.99
     sim.t:maintenance()
     check(field[2][1]==0 and sim.t.cells[0].paint==stage[2] and field.paint==(stage[2]>0 and 255 or 0),"retain stage until due at "..stage[1].." passes")
-    for month=1,stage[3]-1 do
+    for month=2,stage[3]-1 do
         sim.t.months=month
         sim.t:maintenance()
         local expected=({0,32,72})[stage[3]-month]
@@ -619,10 +619,10 @@ do
     sim.t.months=1.5
     sim.t:maintenance()
     check(area.paint==255,"fresh AI traffic postpones off-field recovery")
-    sim.t.months=1.75
+    sim.t.months=2.75
     sim.t:maintenance()
     check(area.paint==0 and area[2][1]==0,"AI traffic restarts the monthly timer")
-    sim.t.months=2.75
+    sim.t.months=3.75
     sim.t:maintenance()
     check(area[2][1]==5 and area.paint==0,"off-field recovery uses the last pass")
     local wheat=sim.plant(2,0,3,5);wheat.ground=2
@@ -644,16 +644,19 @@ do
     travel(sim,worker(sim,0,0,false),10,false)
     calendar.currentDay=3
     sim.t:update(16)
-    check(area.paint==255,"light dirt remains until three days elapse")
+    check(area.paint==255,"light dirt remains during the first month")
     calendar.currentDay=4
     sim.t:update(16)
-    check(area.paint==0 and area[2][1]==0 and area.erases==1,"light dirt clears tracks after one three-day month")
-    calendar.currentDay=6
-    sim.t:update(16)
-    check(area.paint==0 and area[2][1]==0,"bare ground remains until the second month ends")
+    check(area.paint==255 and not area.erases,"the first three-day month only uses the delay")
     calendar.currentDay=7
     sim.t:update(16)
-    check(area.paint==0 and area[2][1]==5,"light dirt recovers after two full three-day months")
+    check(area.paint==0 and area[2][1]==0 and area.erases==1,"light dirt clears tracks after two three-day months")
+    calendar.currentDay=9
+    sim.t:update(16)
+    check(area.paint==0 and area[2][1]==0,"bare ground remains until the third month ends")
+    calendar.currentDay=10
+    sim.t:update(16)
+    check(area.paint==0 and area[2][1]==5,"light dirt recovers after three full three-day months")
 end
 
 do
@@ -661,7 +664,7 @@ do
     local sim=machine(true,saved)
     local area=sim.plant(0,0,2,5)
     travel(sim,worker(sim,0,0,false),20,false)
-    sim.t.months=2.6
+    sim.t.months=3.6
     sim.t:maintenance()
     check(area.paint==255 and sim.t.cells[0].n==10 and sim.t:save(),"time skip saves the intermediate stage")
     local reload=machine(true,saved)
@@ -669,11 +672,11 @@ do
     local spot=reload.plant(0,0,2,0)
     spot.paint=area.paint
     check(t.cells[0].n==10 and t.cells[0].paint==32 and t.marks[0]==10,"reload keeps reduced wear and tread strength")
-    t.months=2.99; t:maintenance()
+    t.months=3.99; t:maintenance()
     check(spot.paint==255,"no early change after reload")
-    t.months=3; t:maintenance()
-    check(spot.paint==0 and spot[2][1]==0 and t.cells[0].n==4,"reload preserves fractional months")
     t.months=4; t:maintenance()
+    check(spot.paint==0 and spot[2][1]==0 and t.cells[0].n==4,"reload preserves fractional months")
+    t.months=5; t:maintenance()
     check(spot[2][1]==5 and not t.cells[0] and spot.erases==1,"restore original plant and clear tracks once after intermediate save")
 end
 
@@ -683,16 +686,16 @@ do
     local spot=sim.plant(0,0,2,5)
     local wd=worker(sim,0,0,true)
     travel(sim,wd,25,false)
-    t.months=1.5
+    t.months=2.5
     travel(sim,wd,1,false)
     check(spot.paint==255 and t.cells[0].n==16,"new traffic uses the reduced stage before the next sweep")
-    t.months=2.49; t:maintenance()
+    t.months=4.49; t:maintenance()
     check(spot.paint==255,"resumed traffic resets the monthly timer")
     travel(sim,wd,4,false)
     check(spot.paint==255 and t.cells[0].n==20,"traffic can rebuild established dirt")
-    t.months=6.5
+    t.months=9.5
     travel(sim,wd,1,false)
-    check(spot.paint==0 and spot[2][1]==5 and t.cells[0].n==1,"new pass starts fresh after four idle months")
+    check(spot.paint==0 and spot[2][1]==5 and t.cells[0].n==1,"new pass starts fresh after five idle months")
 end
 
 do
@@ -701,7 +704,7 @@ do
     travel(sim,worker(sim,0,0,false),20,false)
     spot.ground,spot.paint=2,0
     sim.plant(0,0,3,6)
-    sim.t.months=1; sim.t:maintenance()
+    sim.t.months=2; sim.t:maintenance()
     check(spot.paint==0 and spot[3][1]==6 and not spot.erases and not sim.t.cells[0],"intermediate recovery cannot paint a new field")
 end
 
@@ -710,10 +713,10 @@ do
     local spot=sim.plant(0,0,2,5)
     travel(sim,worker(sim,0,0,false),20,false)
     sim.t.world.dirt=nil
-    sim.t.months=1; sim.t:maintenance()
+    sim.t.months=2; sim.t:maintenance()
     check(sim.t.cells[0] and spot[2][1]==0,"missing paint layer keeps pending recovery")
     sim.t:advance(6000)
-    sim.t.months=4; sim.t:maintenance()
+    sim.t.months=5; sim.t:maintenance()
     check(spot[2][1]==5 and not sim.t.cells[0],"missing dirt layer does not discard original vegetation")
 end
 
@@ -747,12 +750,12 @@ do
     check(T.cells[key].original==original and matchesTexture(copy,source.layers),"host snapshot stays fixed across stages")
     check(source.layers[4][1]==255,"existing dirt remains intact")
     local start=T.months
-    for month,expected in ipairs({moderate,light,mixed(),mixed()}) do
+    for month,expected in ipairs({clone(source.layers),moderate,light,mixed(),mixed()}) do
         T.months=start+month
         for tick=1,10 do T:maintenance(); T:network(100) end
         check(matchesTexture(source,expected) and matchesTexture(copy,expected),
             "host and guest restore all four materials at month "..month)
-        if month==3 then
+        if month==4 then
             check(source[2][1]==0 and T.cells[key].original==original,"texture restored before vegetation")
         end
     end
@@ -766,13 +769,13 @@ do
     travel(sim,worker(sim,-2,-1,false),20,false)
     local id=sim.t.id(-2,-1)
     local original=sim.t.cells[id].original
-    sim.t.months=1; sim.t:maintenance()
+    sim.t.months=2; sim.t:maintenance()
     check(sim.t:save() and sim.t.cells[id].paint==72,"save a partially recovered blend")
     local reload=machine(true,saved)
     check(reload.t.cells[id].original==original,"reload preserves pre-wear weights at negative coordinates")
     travel(reload,worker(reload,-2,-1,false),5,false)
     check(reload.t.cells[id].paint==112 and reload.t.cells[id].original==original,"fresh traffic cannot replace the original blend")
-    reload.t.months=5; reload.t:maintenance()
+    reload.t.months=7; reload.t:maintenance()
     check(matchesTexture(reload.land(-2,-1),mixed()) and not reload.t.cells[id],"time skip restores all textures after reload")
     check(#reload.env.erased==1 and reload.env.erased[1][1]==-1 and reload.env.erased[1][2]==-.5,
         "time skip erases only the recovered square at negative coordinates")
@@ -783,7 +786,7 @@ do
     xml["trails.cell(0)#original"]="99:255"
     check(not machine(true,saved).t.active,"reject invalid original layer index")
 end
-for _,month in ipairs({0,3}) do
+for _,month in ipairs({0,4}) do
     local sim=machine(true,{})
     local spot=sim.plant(0,0,2,5)
     travel(sim,worker(sim,0,0,false),20,false)
@@ -791,6 +794,7 @@ for _,month in ipairs({0,3}) do
     spot.layers[1]={[4]=255}
     local cleared=spot.erases
     local prior=sim.env.writes
+    sim.t:advance(2000) -- Let the brush check run even during the delay.
     sim.t.months=month+1; sim.t:maintenance()
     check(spot.layers[1][4]==255 and sim.env.writes==prior and spot[2][1]==0
         and cleared==spot.erases and not sim.t.cells[0],"landscaping overrides recovery after month "..month)
@@ -802,7 +806,7 @@ do
     spot.layers=mixed()
     travel(sim,worker(sim,0,0,false),20,false)
     sim.env.blockWrites=true
-    sim.t.months=4; sim.t:maintenance()
+    sim.t.months=5; sim.t:maintenance()
     check(not spot.erases and sim.t.cells[0].original and spot[2][1]==0 and sim.t:save(),"failed restoration preserves snapshot and vegetation history")
     local writes=sim.env.writes
     sim.t:maintenance()
@@ -819,7 +823,7 @@ for _,mode in ipairs({"oneTexel","normalized"}) do
     local before=clone(spot.layers)
     travel(sim,worker(sim,0,0,false),20,false)
     check(sim.t.cells[0].paint==112 and not matchesTexture(spot,before),"dirt on "..mode.." surface")
-    sim.t.months=4; sim.t:maintenance()
+    sim.t.months=5; sim.t:maintenance()
     check(matchesTexture(spot,before) and not sim.t.cells[0],"full restoration on "..mode.." surface")
 end
 do
@@ -828,7 +832,7 @@ do
     sim.env.getTerrainLayerAtWorldPos=nil
     travel(sim,worker(sim,0,0,false),10,false)
     check(sim.env.writes==0 and not sim.t.cells[0].original,"no dirt without a readable original")
-    sim.t:advance(6000);sim.t.months=1;sim.t:maintenance()
+    sim.t:advance(6000);sim.t.months=2;sim.t:maintenance()
     check(spot[2][1]==5,"vegetation still recovers without texture access")
 end
 do
@@ -841,10 +845,10 @@ do
     xml["trails#format"]=5
     xml["trails.cell(0)#original"],xml["trails.cell(0)#lastPaint"]=nil,nil
     local old=machine(true,saved)
-    old.t.months=1;old.t:maintenance()
+    old.t.months=2;old.t:maintenance()
     assert(old.t:save())
     local migrated=machine(true,saved)
-    migrated.t.months=4;migrated.t:maintenance()
+    migrated.t.months=5;migrated.t:maintenance()
     check(old.env.writes==0 and migrated.env.writes==0 and migrated.land(0,0)[2][1]==5,
         "pre-snapshot saves retain vegetation recovery without guessing the old texture")
 end
@@ -860,10 +864,10 @@ do
         setter(...)
         sim.env.getTerrainLayerAtWorldPos=nil
     end
-    sim.t.months=3;sim.t:maintenance()
+    sim.t.months=4;sim.t:maintenance()
     check(sim.t.cells[0].unconfirmed and sim.t:save(),"interrupted readback preserves both original and requested blend")
     local nextGame=machine(true,saved)
-    nextGame.t.months=4; nextGame.t:maintenance()
+    nextGame.t.months=5; nextGame.t:maintenance()
     check(matchesTexture(nextGame.land(0,0),mixed()) and nextGame.land(0,0)[2][1]==5 and not nextGame.t.cells[0],
         "verify interrupted paint on reload before releasing the record")
 end
@@ -883,7 +887,7 @@ do
     travel(noBase,worker(noBase,0,0,false),20,false)
     check(noBase.env.writes==0 and spot[2][1]==0 and noBase.t.cells[0].original==noBase.t.cells[0].lastPaint,
         "unresolved map dirt allows vegetation wear without arbitrary paint")
-    noBase.t.months=1; noBase.t:maintenance()
+    noBase.t.months=2; noBase.t:maintenance()
     check(spot[2][1]==5,"unsupported paint never blocks vegetation recovery")
     terrain.mappings.dirt.layerName="roadDirt"
     check(not machine(true,{},terrain).t.world.dirt,"reject a hard-surface mapping")
@@ -903,7 +907,7 @@ do
     check(spot.paint==255 and sim.env.lastLayer==1,"paint dirt last when inactive layers return nil")
     travel(sim,wd,10,false)
     check(spot.paint==255 and sim.t.cells[0].paint==112,"sparse readings still reach heavy dirt")
-    sim.t.months=4;sim.t:maintenance()
+    sim.t.months=5;sim.t:maintenance()
     check(spot.paint==0 and spot[2][1]==5 and not sim.t.cells[0],"sparse weights restore cleanly")
     local incomplete=sim.plant(1,0,2,5)
     incomplete.layers={{[2]=80},{[2]=255},{[2]=255},{[2]=255}}
@@ -920,12 +924,12 @@ do
     local wd=worker(sim,1,0,false)
     travel(sim,worker(sim,0,0,false),20,false)
     travel(sim,wd,20,false)
-    t.months=2.5
+    t.months=3.5
     travel(sim,wd,1,false)
-    t.months=3; t:maintenance()
+    t.months=4; t:maintenance()
     check(a.erases==1 and not b.erases and t.marks[t.id(1,0)],"nearby active track stays intact")
     travel(sim,worker(sim,0,0,false),6,false)
-    t.months=4; t:maintenance()
+    t.months=6; t:maintenance()
     check(a.erases==2 and a.paint==0,"new dirt can recover and erase new tracks")
 end
 
@@ -945,16 +949,16 @@ do
     sim.plant(0,0,2,5)
     local other=guest.plant(0,0,2,5)
     travel(sim,wd,20,false)
-    t.months=3; t:maintenance()
+    t.months=4; t:maintenance()
     sim.env.DTDJoinEvent.emptyNew():run(peer); t:network(100)
     check(not other.erases and not guest.t.marks[0] and other[2][1]==0,
         "guest joining after texture recovery receives no old erase")
     travel(sim,wd,6,false)
-    t.months=4; t:maintenance()
+    t.months=6; t:maintenance()
     travel(sim,wd,1,false)
     check(not other.erases and guest.t.marks[0] and guest.t.marks[0]==t.marks[0],
         "renewed traffic cancels a queued erase before broadcast")
-    t.months=5; t:maintenance()
+    t.months=8; t:maintenance()
     t:network(100)
     check(other.erases==1 and not guest.t.marks[0],"idle track clears on subsequent recovery")
 end
@@ -965,8 +969,8 @@ for _,missing in ipairs({true,false}) do
     travel(sim,worker(sim,0,0,false),20,false)
     if missing then sim.env.FSDensityMapUtil.eraseTireTrack=nil
     else sim.env.FSDensityMapUtil.eraseTireTrack=function() error("unavailable") end end
-    sim.t.months=3; sim.t:maintenance()
     sim.t.months=4; sim.t:maintenance()
+    sim.t.months=5; sim.t:maintenance()
     check(sim.t.trackWarning and spot.paint==0 and spot[2][1]==5 and not sim.t.cells[0],
         "terrain recovers if the erase function is "..(missing and "missing" or "unavailable"))
 end
@@ -992,7 +996,7 @@ do
         check(matchesTexture(area,replacement) and sim.env.writes==writes,"no old paint before ten new passes after "..passes)
         travel(sim,wd,1,false)
         check(area.paint==255 and t.cells[0].n==10,"new dirt on cleared player paint after "..passes)
-        t.months=2; t:maintenance()
+        t.months=3; t:maintenance()
         check(matchesTexture(area,replacement) and area[2][1]==0 and not t.cells[0],
             "recover to player paint without old vegetation after "..passes)
     end
@@ -1006,7 +1010,7 @@ do
     edited.layers[4]={[3]=255}
     check(t:save() and #t.order==1 and t.cells[0].n==10,"immediate save discards only the partly repainted cell")
     local reload=machine(true,saved)
-    reload.t.months=2; reload.t:maintenance()
+    reload.t.months=3; reload.t:maintenance()
     local after=reload.land(-1,0)
     check(after.layers[4][3]==255 and not after[2] and not after.erases and reload.land(0,0)[2][1]==5,
         "reloading preserves a brush edge and restores the neighboring path")
@@ -1018,7 +1022,7 @@ do
     idle.t:maintenance()
     check(not idle.t.cells[0] and not idle.t.marks[0] and spot[2][1]==0 and idle.env.writes==0,
         "idle edit cancels vegetation recovery without a new pass")
-    idle.t.months=4; idle.t:maintenance()
+    idle.t.months=5; idle.t:maintenance()
     check(spot[2][1]==0 and matchesTexture(spot,replacement),"old vegetation never returns over paint")
 
     local early=machine(true,{})
@@ -1065,7 +1069,7 @@ do
     t:maintenance(); t:network(100)
     check(not visitor.t.marks[0] and matchesTexture(copy,mixed()),"guest drops old tread state after idle repaint")
     travel(sim,wd,20,false)
-    t.months=4; t:maintenance()
+    t.months=5; t:maintenance()
     spot.layers,copy.layers=clone(new),clone(new)
     spot.paint,copy.paint=0,0
     t:network(100)
@@ -1185,11 +1189,11 @@ do
     check(matches(tractor,.25,.65,.01),"preview expires after a surface change in the same cell")
     tractor.vehicle.lastSpeedReal,viewer.vehicle.lastSpeedReal=0,0
     tractor.wheel.repr.x=.25
-    for month,expected in ipairs({{.25,.2,.026},{.25,.2,.032},{.25,.65,.01},{.25,.65,.01}}) do
+    for month,expected in ipairs({{.25,.2,.020},{.25,.2,.026},{.25,.2,.032},{.25,.65,.01},{.25,.65,.01}}) do
         t.months=month; t:maintenance(); t:network(100)
         check(matches(tractor,table.unpack(expected)) and matches(viewer,table.unpack(expected)),
             "rendering follows recovery on both peers in month "..month)
-        if month==3 then
+        if month==4 then
             assert(t:save())
             local reloaded=machine(true,saved)
             local parked=prepare(reloaded)
@@ -1218,12 +1222,12 @@ for passes=1,3 do
     t:network(100)
     check(visitor.t.synced and visitor.t.marks[0]==passes and #visitor.t.order==0,
         "late join receives the early pass count "..passes)
-    t.months=1
+    t.months=2
     t:maintenance()
     t:network(100)
     check(not t.cells[0] and not visitor.t.marks[0] and original.erases==1 and copy.erases==1
         and original[2][1]==5 and copy[2][1]==5 and sim.env.writes==0 and visitor.env.writes==0,
-        "one idle month clears early marks without changing ground or plants after pass "..passes)
+        "two idle months clear early marks without changing ground or plants after pass "..passes)
 end
 
 -- Simulate an I3D scene with different XML and runtime layer order.
@@ -1293,9 +1297,9 @@ do
     assert(t:save())
     local loaded=machine(true,saved,terrain)
     check(correct(view(loaded)),"load derives color from the saved soil without storing extra color data")
-    for month=1,3 do
+    for month=1,4 do
         t.months=month; t:maintenance(); t:network(100)
-        if month<3 then check(correct(a) and correct(b),"recovery retains soil colors at month "..month) end
+        if month<4 then check(correct(a) and correct(b),"recovery retains soil colors at month "..month) end
     end
     check(not visitor.t.remoteColors[key] and sample(a,-.375,-.375,1,1,1,.1) and sample(b,-.375,-.375,1,1,1,.1),
         "restoration clears the tread color on both peers")
@@ -1406,7 +1410,7 @@ do
         check(t.cells[0].n==maximum+1 and late.t.remoteSoftness[0]==s
             and late.land(0,0)[5][1]==0 and view(late)(.020*rate,alpha,.2),"late join after load"..msg)
         for month,n in ipairs({medium,light,4,0}) do
-            t.months=month
+            t.months=month+1
             t:maintenance()
             t:network(100)
             assert((t.cells[0] and t.cells[0].n or 0)==n)
@@ -1470,7 +1474,7 @@ do
         end
     end
     check(view(solid)(.07,.5,.65) and view(remote)(.07,.5,.65),"custom layers wear at a paved edge with native tracks")
-    solid.t.months=1
+    solid.t.months=2
     solid.t:maintenance()
     solid.t:network(100)
     for _,m in ipairs({solid,remote}) do
@@ -1613,13 +1617,13 @@ do
         check(#re.t.muddy==5,"drying starts at the low threshold with two cells per update")
         for _=1,4 do re.t:update(16) end
         check(#re.t.muddy==0 and layer(re,0)==1 and layer(re,3)==1 and rec.n==16
-            and rec.paint==t.heavy and rec.bonus==4800 and rec.months==0,"drying keeps wear, age, width and progress")
-        advanceMonths(re,1)
-        check(rec.paint==t.medium and not rec.bonus and layer(re,3)==2,"one month removes the dry shoulders and resets extra progress")
-        advanceMonths(re,3)
-        check(layer(re,-2)==2 and layer(re,0)==2 and not re.t.marks[t.id(-2,0)],"original grass and tread removal at month three")
+            and rec.paint==t.heavy and rec.bonus==4800 and rec.months==1,"drying keeps wear, age, width and progress")
+        advanceMonths(re,2)
+        check(rec.paint==t.medium and not rec.bonus and layer(re,3)==2,"month two removes the dry shoulders and resets extra progress")
         advanceMonths(re,4)
-        check(#re.t.order==0,"wet wear history retires at month four")
+        check(layer(re,-2)==2 and layer(re,0)==2 and not re.t.marks[t.id(-2,0)],"original grass and tread removal at month four")
+        advanceMonths(re,5)
+        check(#re.t.order==0,"wet wear history retires at month five")
 
         layer(s,0,0,4)
         layer(late,0,0,4)
@@ -1633,9 +1637,9 @@ do
         check(layer(s,-2)==1 and #t.muddy==0,"weather alone cannot paint a road")
         run(1)
         check(layer(s,-2)==0 and layer(s,3)==0 and c.paint==t.heavy,"wet traffic converts an established road at the same stage")
-        advanceMonths(s,1)
+        advanceMonths(s,2)
         check(c.mud==0 and layer(s,-2)==0 and layer(s,3)==2,"wet recovery keeps active mud and restores the shoulders")
-        advanceMonths(s,4)
+        advanceMonths(s,5)
         check(#t.muddy==0 and #t.order==0 and not next(late.t.remoteMud),"recovery retires all wet cells and guest mud colors")
 
         local mixed=machine(true,{},terrain)
@@ -1736,7 +1740,7 @@ do
         check(layer(localMud,0)==3 and localMud.t.cells[0].mud==3 and imprint(localMud,0,.12,.032*1.35,.4),
             "original local mud takes priority for both material and tint")
         moisture(localMud,0)
-        advanceMonths(localMud,4)
+        advanceMonths(localMud,5)
         check(layer(localMud,0)==3 and #localMud.t.muddy==0,"natural mud returns after full recovery")
         local shared=clone(terrain)
         shared.span=2
@@ -1749,7 +1753,7 @@ do
         moisture(pair,0)
         check(not adjacent.mud and #pair.t.muddy==0 and layer(pair,0)==1 and adjacent.lastPaint=="1:255",
             "dry one shared vertex once and update all claimants")
-        advanceMonths(pair,4)
+        advanceMonths(pair,5)
         check(layer(pair,0)==2 and #pair.t.order==0,"restore shared vertex after drying")
         local neighbor=machine(true,{},shared)
         moisture(neighbor,0)
@@ -1819,7 +1823,7 @@ do
                 local key=re.t.id(-2,j)
                 check(re.t.cells[key].n==math.min(50,full+3) and guest.t.marks[key]==heavy,
                     "extra wear survives reload with capped treads")
-                for month,n in ipairs({medium,4,4,0}) do
+                for month,n in ipairs({full,medium,4,4,0}) do
                     advanceMonths(re,month)
                     for _,peer in ipairs({re,guest}) do verify(peer,j,span,n,medium,heavy) end
                 end
@@ -1842,7 +1846,7 @@ do
         deco.plant(0,0,5,13); deco.plant(0,1,5,13)
         axle(deco,-2,2,0)(25)
         check(deco.land(0,0)[5][1]==0 and deco.land(0,1)[5][1]==13,"indirect bush damage stops at the selected cell")
-        advanceMonths(deco,4)
+        advanceMonths(deco,5)
         check(deco.land(0,0)[5][1]==13 and #deco.t.order==0,"time skip restores an indirect bush")
         local mixed=machine(true,{})
         row(mixed,-2)
@@ -1858,7 +1862,7 @@ do
         axle(edited,-2,2,0)(25)
         local c=edited.land(0,0)
         c.layers={{[3]=255},{[3]=255},{[3]=255},{[3]=255}}
-        advanceMonths(edited,4)
+        advanceMonths(edited,5)
         check(c[1][1]==0 and c.layers[1][3]==255,"landscaping cancels indirect plant recovery")
         local partial={}
         local route=machine(true,partial)
@@ -1882,7 +1886,7 @@ do
         xml["trails#format"]=7
         local upgraded=machine(true,prior)
         upgraded.plant(0,0,2,6)
-        assert(upgraded.t.active and upgraded.t.cells[0].cover==1 and upgraded.env.writes==0)
+        assert(upgraded.t.active and upgraded.t.cells[0].cover==2 and upgraded.env.writes==0)
         axle(upgraded,-2,2,0)(1)
         check(upgraded.land(0,0)[2][1]==0,"format 7 road begins clearing after a qualifying crossing")
         assert(upgraded.t:save())
@@ -1917,11 +1921,34 @@ do
     late.plant(-2,0,2,6);late.plant(2,0,2,6)
     mirror(reload,late)
     check(roadIs(late,".#######.") and not late.t.marks[0] and not reload.t.marks[0],"join snapshot includes texture-only cells")
-    for month,expected in ipairs({"..#####..","..#...#..",".........","........."}) do
+    for month,expected in ipairs({".#######.","..#####..","..#...#..",".........","........."}) do
         advanceMonths(reload,month)
         check(roadIs(reload,expected) and roadIs(late,expected),"reverse road width after reload, month "..month)
     end
     check(#reload.t.order==0 and #late.env.erased==2 and late.land(-2,0)[2][1]==6,"complete recovery retires width records")
+    do
+        local store={}
+        local farm=machine(true,store)
+        local drive=axle(farm,-2,2,0)
+        drive(20)
+        local rut=farm.t.cells[farm.t.id(-2,0)]
+        for month=1,12 do
+            advanceMonths(farm,month)
+            assert(rut.n==19+month and rut.paint==T.heavy and roadIs(farm,".#######."))
+            drive(1)
+            assert(farm.t:dueStage(rut).paint==T.heavy)
+        end
+        check(rut.n==32 and #farm.env.erased==0,"monthly traffic keeps heavy wear and the entire road width for a year")
+        advanceMonths(farm,12.75)
+        assert(farm.t:save())
+        local resumed=machine(true,store)
+        advanceMonths(resumed,13.99)
+        check(roadIs(resumed,".#######."),"a save in the delay preserves the remaining time")
+        advanceMonths(resumed,14)
+        check(roadIs(resumed,"..#####.."),"the first stage changes exactly two months after the last pass")
+        advanceMonths(resumed,15)
+        check(roadIs(resumed,"..#...#.."),"the delay applies only once per period without traffic")
+    end
     local wide=machine(true,{})
     axle(wide,-5,5,0)(20)
     check(pattern(wide,0,-6,6)==".#.........#.","wide implements do not paint a corridor")
@@ -1949,7 +1976,7 @@ do
         local c=farm.t.cells[0]
         farm.t.months=.25
         drive(1)
-        check(c.cover>2 and farm.env.writes==before,"renew unchanged road without an extra paint write")
+        check(c.cover==3.25 and farm.env.writes==before,"renew unchanged road without an extra paint write")
         local due=c.cover
         local old=farm.env.FSDensityMapUtil.getFieldDataAtWorldPosition
         farm.env.FSDensityMapUtil.getFieldDataAtWorldPosition=function(x,y,z)
@@ -1972,42 +1999,42 @@ do
     roll(1)
     advanceMonths(renew,1)
     check(renew.land(0,0)[1][1]==0,"traffic renews selected vegetation without a new stage")
-    advanceMonths(renew,1.75)
-    check(renew.land(0,0)[1][1]==6,"renewed medium center recovers after one idle month")
+    advanceMonths(renew,2.75)
+    check(renew.land(0,0)[1][1]==6,"renewed medium center recovers after two idle months")
     local crossing=machine(true,{})
     crossing.plant(0,0,1,6)
     axle(crossing,-2,2,0)(20)
     local trace=worker(crossing,0,0,false)
     crossing.t.months=.5
     travel(crossing,trace,20,false)
-    advanceMonths(crossing,2)
+    advanceMonths(crossing,3)
     check(crossing.land(0,0)[1][1]==0,"direct wear preserves the original center vegetation record")
     check(roadIs(crossing,"..#.#.#.."),"direct wear survives recovery of an older center")
-    advanceMonths(crossing,4.5)
+    advanceMonths(crossing,5.5)
     check(roadIs(crossing,".........") and #crossing.t.order==0 and crossing.land(0,0)[1][1]==6,"overlap returns to the original surface")
     local edited=machine(true,{})
     axle(edited,-2,2,0)(20)
     local pos=edited.land(0,0)
     pos.layers,pos.paint={{[3]=255},{[3]=255},{[3]=255},{[3]=255}},0
-    advanceMonths(edited,4)
+    advanceMonths(edited,5)
     check(pos.layers[1][3]==255 and not edited.t.cells[0],"landscaping survives center recovery")
     local shared=machine(true,{},{span=2})
     local trip=axle(shared,-2,2,0)
     trip(20)
     check(pattern(shared,0,-4,4,2)=="#####","one metre texture grid covers the center and both shoulders")
-    advanceMonths(shared,1)
-    check(pattern(shared,0,-4,4,2)==".###.","shared shoulder vertices recover first")
     advanceMonths(shared,2)
+    check(pattern(shared,0,-4,4,2)==".###.","shared shoulder vertices recover first")
+    advanceMonths(shared,3)
     check(pattern(shared,0,-4,4,2)==".#.#.","shared center recovers second")
-    advanceMonths(shared,4)
+    advanceMonths(shared,5)
     check(pattern(shared,0,-4,4,2)=="....." and #shared.t.order==0,"one metre grid fully restores")
     local twin=machine(true,{},{span=2})
     travel(twin,worker(twin,0,0,false),20,false)
     twin.t.months=.5
     travel(twin,worker(twin,-1,0,false),20,false)
-    advanceMonths(twin,3)
+    advanceMonths(twin,4)
     check(twin.land(0,0).paint==255 and twin.t.cells[twin.t.id(-1,0)].original=="2:255","shared vertex preserves original across neighboring tires")
-    advanceMonths(twin,4.5)
+    advanceMonths(twin,5.5)
     check(twin.land(0,0).paint==0 and #twin.t.order==0,"last occupant releases shared paint")
 
     -- Move both contacts between frames. Exercise interpolation in both
@@ -2039,7 +2066,7 @@ do
             end
         end
         check(true,"continuous vegetation loss stays inside road at grid span "..span)
-        advanceMonths(road,4)
+        advanceMonths(road,5)
         for j=-8,8 do
             for i=-5,5 do assert(road.land(i,j)[2][1]==6) end
         end
@@ -2065,11 +2092,11 @@ do
     local timed=machine(true,{})
     local runs=axle(timed,-2,2,0)
     runs(20)
-    advanceMonths(timed,1.25)
-    runs(1,true)
-    advanceMonths(timed,2.1)
-    check(roadIs(timed,"..#####.."),"fresh medium traffic renews the center")
     advanceMonths(timed,2.25)
+    runs(1,true)
+    advanceMonths(timed,4.1)
+    check(roadIs(timed,"..#####.."),"fresh medium traffic renews the center")
+    advanceMonths(timed,4.25)
     check(roadIs(timed,"..#...#.."),"renewed center expires on its own date")
     local old={}
     local legacy=machine(true,old)
@@ -2169,10 +2196,10 @@ do
     end
     check(t.cells[t.id(1,0)].n==0 and not t.marks[t.id(1,0)] and t:save(),"adjacent damage never counts as a pass")
     local back=machine(true,saved)
-    back.t.months=1
+    back.t.months=2
     back.t:maintenance()
     check(back.land(1,0)[5][1]==13 and not back.t.cells[t.id(1,0)],"adjacent restoration survives reload")
-    t.months=1
+    t.months=2
     t:maintenance()
     t:network(100)
     check(copy.land(1,0)[5][1]==13 and not copy.t.marks[t.id(1,0)],"guest receives adjacent recovery")
@@ -2180,10 +2207,10 @@ do
     worn.plant(0,0,5,13)
     worn.plant(1,0,5,13)
     travel(worn,worker(worn,0,0,false),20,false)
-    for month=1,4 do
+    for month=1,5 do
         worn.t.months=month
         worn.t:maintenance()
-        check(worn.land(1,0)[5][1]==(month<4 and 0 or 13) and not worn.t.marks[t.id(1,0)],
+        check(worn.land(1,0)[5][1]==(month<5 and 0 or 13) and not worn.t.marks[t.id(1,0)],
             "adjacent plant follows the worn tire line through month "..month)
     end
 end
@@ -2344,7 +2371,7 @@ for _,n in ipairs(lengths) do assert(n<=48); received=received+n end
 check(received==5000 and #tracker.net.out==0,"5,000 changes batched with no dropped operations")
 tracker:advance(8000)
 check(next(tracker.cool[tractor.vehicle])==nil and next(tracker.expire)==nil,"stress cooldown expiry")
-tracker.months=4
+tracker.months=5
 for _=1,250 do tracker:maintenance() end
 check(#tracker.order==0 and next(tracker.cells)==nil,"incremental recovery drains 1,000 cells")
 check(#traffic.env.erased==1000,"incremental recovery clears each worn square once")
@@ -2360,13 +2387,13 @@ do
     function t:recover(c) count=count+1; return original(self,c) end
     for _=1,40 do t:maintenance() end
     check(count==0,"no recovery calls before the first deadline")
-    t.months=1
+    t.months=2
     for _=1,17 do t:maintenance() end
     t:forgetEdit(t.order[1])
     for _=1,42 do t:maintenance() end
     check(#t.order==298 and count==1 and not t.cells[t.id(300,0)],
         "a transferred deadline wakes an earlier block without extra recoveries")
-    t.months=1.75
+    t.months=2.75
     for _=1,80 do t:maintenance() end
     check(#t.order==0 and count==299,"a time jump drains all remaining pages")
 end
@@ -2754,7 +2781,7 @@ do
                 "long track histories are split and reassembled without loss")
         end
         m.t:setWetness(0)
-        idle(m,1)
+        idle(m,2)
         local first=case.heavy-(case.medium-case.light)
         check(sequence(m.t,first,case.heavy),case.label.." keeps the newest medium count after drying")
         assert(m.t:save())
@@ -2769,10 +2796,10 @@ do
         local m=machine(true,{})
         local move,pair=rig(m,false)
         for n=1,20 do crossing(m,move,pair,n,false) end
-        idle(m,1)
+        idle(m,2)
         for n=21,26 do crossing(m,move,pair,n,true) end
         check(sequence(m.t,15,24),"new traffic after recovery appends four wet crossings to six dry ones")
-        idle(m,1)
+        idle(m,2)
         check(sequence(m.t,19,24),"second recovery removes the four oldest real crossings")
         idle(m,2)
         check(sequence(m.t,1,0),"a time skip through soil restoration clears all remaining pairs")
@@ -3019,7 +3046,7 @@ do
         crossing(host,move,pair,14,false);join()
         check(dump(h)==dump(g) and dump(h)==dump(late.t),"snapshot during live traffic matches both guests")
         for n=15,20 do crossing(host,move,pair,n,false);join() end
-        idle(host,1);join()
+        idle(host,2);join()
         check(dump(h)==dump(g) and dump(h)==dump(late.t) and sequence(g,15,20),
             "full recovery correction preserves the newest rows on both guests")
         local o=host.land(-2,0)
@@ -3040,7 +3067,7 @@ do
         if level==3 then
             for month=1,3 do
                 private.points={}
-                trial.t.months=month
+                trial.t.months=month+1
                 for _=1,50 do trial.t:maintenance() end
                 show(0)
                 check(countsMatch(private,recovered[month]) and #private.clears>0 and
@@ -3145,7 +3172,7 @@ do
     local imported=machine(true,legacy)
     local prior=imported.t.traces.cells[t.id(-2,1)]
     check(#prior.lines==3 and prior.lines[1].atlas==0,"format 1 imports only the three existing lines")
-    idle(imported,1)
+    idle(imported,2)
     check(#prior.lines==2 and prior.lines[1].atlas==1 and prior.lines[2].atlas==2,
         "oldest line retires first on imported farms")
     check(imported.t:save() and legacy[file]["trails#trackFormat"]==2 and
@@ -3161,14 +3188,14 @@ do
     local safe=machine(true,broken)
     check(safe.t.active and dump(safe.t)~=sig and #safe.t.order==#t.order,
         "malformed track skipped without losing terrain")
-    for month=1,3 do
+    for month=1,4 do
         t.months=month
         for _=1,50 do t:maintenance() end
         sync()
         local entry=t.traces.cells[t.id(-2,1)]
         local num=0
         if entry then for _ in pairs(entry.lines) do num=num+1 end end
-        check(num==({6,1,0})[month] and dump(t)==dump(sight.t),"guest and host reverse Wear Tracks at month "..month)
+        check(num==({11,6,1,0})[month] and dump(t)==dump(sight.t),"guest and host reverse Wear Tracks at month "..month)
     end
     check(not next(t.traces.cells) and not next(t.traces.buckets),"empty track index after recovery")
     re.t:deleteMap()
@@ -3194,7 +3221,7 @@ do
         for n=1,9 do trial.t:pass(-2,0,{},false) end
         for n=1,8 do trial.t:pass(2,0,{},false) end
         for n=10,21 do crossing(trial,nextStep,both,n,false) end
-        idle(trial,2)
+        idle(trial,3)
         local traces=trial.t.traces
         local a,b=traces.cells[trial.t.id(-2,0)],traces.cells[trial.t.id(2,0)]
         check(not next(traces.links) and #a.lines==1 and #b.lines==1
@@ -3229,7 +3256,7 @@ do
         local e=t.traces.cells[t.id(-2,0)]
         check(e.packed and t:save() and dump(machine(true,store).t)==before,
             "repeated save reuses the same complete serialized lines")
-        idle(trial,1)
+        idle(trial,2)
         check(not e.packed and t:save() and sequence(machine(true,store).t,15,20),
             "recovery invalidates the cache and saves only surviving lines")
         local cell=trial.land(-2,0)
