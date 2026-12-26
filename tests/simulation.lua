@@ -12,7 +12,7 @@ local function clone(value)
     for k,v in pairs(value) do out[k]=clone(v) end
     return out
 end
-local function machine(host,storage,terrain,snowSystem)
+local function machine(host,storage,terrain,snowSystem,setup)
     local env=setmetatable({}, {__index=_G})
     local history=storage["savegame1/modSettings/DynamicTerrainDegradation.xml"]
         or storage["savegame1/modSettings/DynamicFarmTrails.xml"]
@@ -167,6 +167,7 @@ local function machine(host,storage,terrain,snowSystem)
     end
     env.print=function() end
     if host then env.g_server={broadcastEvent=function() end} end
+    if setup then setup(env) end
     if terrain and terrain.scene then
         env.sceneReads=0
         env.BaseMission={loadMap=function(_,name) return name end}
@@ -3280,4 +3281,5 @@ do
     check(skip.t.cells[skip.t.id(-2,0)].paint==32 and not next(skip.t.traces.cells),
         "missing or disabled tread never creates a generic substitute")
 end
+assert(loadfile("tests/fleeting.lua"))(machine,stream,check)
 print(count.." checks passed, "..frames.." serialized event frames")

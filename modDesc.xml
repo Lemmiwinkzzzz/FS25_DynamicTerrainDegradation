@@ -3,7 +3,7 @@
     <!-- Silo reads the following GitHub URL for update checks.
          https://github.com/Lemmiwinkzzzz/FS25_DynamicTerrainDegradation -->
     <author>Lemmiwinkzzzz</author>
-    <version>0.3.1.0</version>
+    <version>0.4.0.0</version>
     <title><en>Dynamic Terrain Degradation</en></title>
     <description>
         <en><![CDATA[Dynamic Terrain Degradation introduces persistent terrain wear to Farming Simulator 25. Vehicles driven by players and AI workers gradually wear down the ground beneath their tires. Frequently travelled routes develop into established dirt roads, while unused paths gradually recover as vegetation grows back.
@@ -15,11 +15,12 @@ Features
 - Dynamic soil selection — Dirt paths use existing map textures selected from the local soil to blend with the surrounding landscape.
 - Ground softness — Softer surfaces wear faster and produce deeper tire impressions.
 - Weather effects — Wet ground wears faster, produces darker tire impressions and can develop into mud where suitable map textures are available.
-- Persistent tire tracks — Worn paths retain the tread patterns, widths and routes of the tires that created them.
+- Wear Tracks — Worn paths keep the tread patterns, widths and curves of the tires that made them. The oldest marks disappear first as the ground recovers.
+- Fleeting Tracks — Recent tire marks can return when you load a save or join a farm, even after a single pass. New traffic gradually replaces them.
 - Natural recovery — Unused paths gradually narrow, recover their original ground texture and regrow vegetation.
 - Snow cover — Recovery pauses across the map, including on plowed roads. It resumes when the snow melts.
-- AI compatibility — AI workers contribute to terrain wear without destroying crops or planted grass.
-- Savegame persistence — Terrain wear, recovery progress and persistent tire tracks carry over between sessions.
+- AI compatibility — AI vehicles and their equipment can leave tire marks and wear down paths. DTD protects crops and planted grass from AI tire damage.
+- Savegame persistence — The host saves terrain wear, recovery progress and both types of tire marks with the farm.
 - Multiplayer support — All players contribute to the same terrain wear, which is synchronized across the farm.
 
 No configuration is required. All wear and recovery occur automatically.]]></en>
@@ -36,6 +37,8 @@ No configuration is required. All wear and recovery occur automatically.]]></en>
         <sourceFile filename="scripts/WearRenderer.lua"/>
         <sourceFile filename="scripts/TrackHeights.lua"/>
         <sourceFile filename="scripts/TrackReplay.lua"/>
+        <sourceFile filename="scripts/FleetingTracks.lua"/>
+        <sourceFile filename="scripts/FleetingNetwork.lua"/>
         <sourceFile filename="scripts/Network.lua"/>
         <sourceFile filename="scripts/Storage.lua"/>
         <sourceFile filename="scripts/Runtime.lua"/>

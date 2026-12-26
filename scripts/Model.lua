@@ -1,5 +1,5 @@
 -- Dynamic Terrain Degradation. Grid coordinates are signed half-metres in world space.
-DTD = {version = "0.3.1.0"}
+DTD = {version = "0.4.0.0"}
 local T = DTD
 -- Recovery follows the paint stages. Passes one to three affect treads only.
 local stages = {
@@ -145,6 +145,8 @@ end
 -- Never restore vegetation, paint or tire marks over an external edit.
 function T:forgetEdit(c)
     c.edited=true
+    local x,z=c.i*.5,c.j*.5
+    self:eraseFleeting(x,z,x+.5,z,x,z+.5)
     -- A recovery message can still be queued after its cell was retired.
     if self.cells[T.id(c.i,c.j)]==c then self:retire(c) end
 end
@@ -310,7 +312,9 @@ function T:clearImpressions(i,j)
     if self:ground(i,j)~=-1 then return end
     local x,z=i*.5,j*.5
     local erase=FSDensityMapUtil.eraseTireTrack
-    if (not erase or not pcall(erase,x,z,x+.5,z,x,z+.5)) and not self.trackWarning then
+    if erase and pcall(erase,x,z,x+.5,z,x,z+.5) then return end
+    self:eraseFleeting(x,z,x+.5,z,x,z+.5)
+    if not self.trackWarning then
         self.trackWarning=true
         print("[DTD] Tire track removal unavailable. Terrain recovery continues.")
     end

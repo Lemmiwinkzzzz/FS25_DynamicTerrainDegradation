@@ -1,10 +1,21 @@
-# Player-hosted tests for 0.3.1.0
+# Player-hosted tests for 0.4.0.0
 
 Use a backup save on a base game map. Install the same mod ZIP on both PCs. Disable other mods. Allow at least seven seconds between passes by the same tractor. Move the tractor away before you compare the ground on both PCs.
 
-**Use a copy of the complete save folder.** The host writes terrain format 9 and Wear Track format 2. Restore the backup before you return to an earlier build. Enable tire marks on both PCs. Check both logs for `[DTD] Dynamic Terrain Degradation 0.3.1.0 ready`.
+**Use a copy of the complete save folder.** The host writes terrain format 9, Wear Track format 2 and Fleeting Track format 1. Restore the backup before you return to an earlier build. Enable tire marks on both PCs. Check both logs for `[DTD] Dynamic Terrain Degradation 0.4.0.0 ready`.
 
 Unless a test specifies another condition, use a map without snow cover, dry ground at 0.000 wetness and fresh grass with 0.60 softness. The host log reports the wetness when it enters a new range and when it reaches 0 or 1. A wet range entry alone does not mean the ground has reached 1.000.
+
+## Fleeting Tracks
+
+1. Check the log for `[DTD] Fleeting Tracks. Connected to FS25.` Make one short S-turn on fresh dry grass. Use a tractor with a clear tread pattern. Reverse a short distance on a separate strip. Photograph the marks. A single pass should leave no Wear Tracks on fresh ground.
+2. Park. Wait a second for any remote marks to reach the host. Save and quit. Check the host log for `[DTD] Fleeting Tracks saved.` The segment count should be above zero. The file `savegameN/modSettings/DynamicTerrainDegradation.xml` should contain a `fleeting` section.
+3. Reload at the same location. Keep the camera still and close the menus. Allow at least five seconds of play. Wait for `[DTD] Fleeting Track replay complete.` Compare the curves, direction, width and tread with the photograph. Look for gaps, straight lines between separate passes and extra dark marks. Save and reload again without driving. The count should stay the same.
+4. Hire an AI worker with a wheeled implement. Stay near the vehicle. Check both sets of marks on a surface that shows ordinary tire marks. Stop the job, save and reload. Check that the AI tires did not destroy crops or planted grass. No change to wheel physics is expected.
+5. Join the host after the host makes a new pass. Check that the guest sees the earlier marks after replay. Drive once on the guest PC near the host, then once well outside the host's view. Stop and wait a second before saving. Reload and compare the two routes. Test a second guest if possible. Check for repeated pauses. Report missing sections with the driver, location and both logs.
+6. Drive elsewhere until FS25 replaces the first marks. Return to the first route. Expired marks should not come back when the camera returns. Save and reload. Check for major differences from the marks visible before saving. FS25 can keep a different set on each PC.
+7. On a worn path, paint a different surface across part of the path. Save and reload. Check that old lines do not cross the new surface. Repeat after normal recovery. Confirm that a separate worn path still has Wear Tracks after ordinary marks expire.
+8. Load a copy of a 0.3.1.0 or 0.3.0.21 save. Verify existing Wear Tracks and recovery progress. Make a fresh single pass, save and reload. Only marks recorded by the new build can appear as Fleeting Tracks.
 
 ## Snow and recovery
 
@@ -32,7 +43,7 @@ Use fresh ground for this test. An old save can have gaps where an earlier versi
 
 ## Wear Track reload test
 
-**Pass condition for 0.3.1.0** — Saved tire patterns appear while the camera stays still. No drive or camera jump is necessary.
+**Pass condition for 0.4.0.0** — Saved tire patterns appear while the camera stays still. No drive or camera jump is necessary.
 
 1. Use the same save and camera position that showed the problem. Confirm that the road has saved `wearTracks` entries in `savegameN/modSettings/DynamicTerrainDegradation.xml`. Keep vehicles off the road.
 2. Load the farm. Close the menus. Stay near the road and keep the camera still for 10 seconds. For a guest, start the check after the initial transfer. Busy areas can take longer to draw.
@@ -74,7 +85,7 @@ Use a copy of a wet save that contains recorded Wear Tracks. Keep the map, tire 
 
 A stable rut can have a negative offset and `redraw false`. The first draw already used the measured height. Zero hits means the game supplied no usable displacement reading. The number of submitted points alone cannot confirm that the player saw the treads.
 
-## Wear Tracks in 0.3.1.0
+## Wear Tracks in 0.4.0.0
 
 1. Drive a shallow S curve over fresh grass. Follow the same line each time. Save and reload after pass 9. Walk to the strip. There should be no saved lines. Repeat after pass 10. Check for one pair of curved treads.
 2. Check each PC near the path. Look in `log.txt` for `[DTD] Wear Tracks. Private ID` and `First nearby replay finished`. The private ID must differ from the game ID if both appear. If the log shows `(assumed)`, check that the tread pattern and scale match the tires. Record any `Wear Track display paused` message or Lua error.

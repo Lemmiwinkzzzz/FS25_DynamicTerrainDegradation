@@ -36,6 +36,7 @@ function DTDJoinEvent:run(connection)
     local peer={index=1,keys={},near={},nearIndex=1,scan=1,last=#T.order,
         started=T.net.clock or 0,turn=0,sent=0,batches=0,full=0,checked=0}
     T.net.peers[connection]=peer
+    T:joinFleeting(peer)
     T.net.scanning=true
     connection:sendEvent(DTDFrameEvent.emptyNew())
     print(string.format("[DTD] Guest sync started. %d positions to check.",peer.last))

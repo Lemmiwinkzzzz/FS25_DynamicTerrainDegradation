@@ -76,6 +76,19 @@ end
 
 local function render(vehicle,original,node,allowed,...)
     local wheel=node and node.wheel
+    if T.active and node and node.tireTrackIndex then
+        local root,ai
+        if not allowed or (not T.host and T.fleeting.requested) then root,ai=driver(vehicle) end
+        -- AIImplement and AIJobVehicle can veto a track. Recheck the base
+        -- distance and graphics rules, then let FS25 handle contact and cuts.
+        if not allowed and ai and TireTracks and TireTracks.getAllowTireTracks
+            and vehicle.spec_tireTracks and vehicle.currentUpdateDistance then
+            allowed=TireTracks.getAllowTireTracks(vehicle)
+        end
+        local localDriver=root and not ai and (root==g_currentMission.controlledVehicle
+            or (root.getIsEntered and root:getIsEntered()))
+        T:bindFleetingNode(node,localDriver)
+    end
     if allowed and T.active and node.linkNode and wheel
         and groundContact(wheel.physics) and wheel.physics.getGroundAttributes then
         local x,_,z=getWorldTranslation(node.linkNode)
@@ -292,6 +305,8 @@ function T:loadMap()
         return
     end
     self.starting=true
+    self:startFleeting()
+    self:hookFleeting()
     if not self.hooked then
         self.hooked=true
         -- Install before the first render where possible. The update hook
@@ -305,6 +320,12 @@ function T:loadMap()
             T:wheel(wd,allow)
         end)
         WheelDestruction.destroyFruitArea=Utils.overwrittenFunction(WheelDestruction.destroyFruitArea,nativeCrop)
+        if FSDensityMapUtil.eraseTireTrack then
+            FSDensityMapUtil.eraseTireTrack=Utils.appendedFunction(FSDensityMapUtil.eraseTireTrack,
+                function(x,z,xw,zw,xh,zh)
+                    if T.active then T:eraseFleeting(x,z,xw,zw,xh,zh) end
+                end)
+        end
         FSBaseMission.saveSavegame=Utils.appendedFunction(FSBaseMission.saveSavegame,function() T:save() end)
     end
 end
@@ -345,9 +366,14 @@ function T:update(dt)
         end
         self.active=true
         self.synced=self.host
+        local vehicles=g_currentMission.vehicleSystem
+        for _,vehicle in pairs(vehicles and vehicles.vehicles or g_currentMission.vehicles or {}) do
+            if vehicle.spec_tireTracks then track(vehicle) end
+        end
         print("[DTD] Dynamic Terrain Degradation "..self.version.." ready ("..(self.host and "host" or "client")..")")
     end
     if not self.active then return end
+    self:hookFleeting()
     local flora=g_currentMission.foliageSystem
     self.foliageCheck=self.foliageCheck+dt
     if flora and (self.world.system~=flora or self.foliageCheck>=1000) then
@@ -362,10 +388,13 @@ function T:update(dt)
         self:dryMud()
     end
     self:network(dt)
+    self:syncFleeting(dt)
+    self:replayFleeting(dt)
     self:replayWear(dt)
 end
 
 function T:deleteMap()
+    self:releaseFleeting()
     self:releaseWear()
     self.active,self.starting=false,false
     self:reset()

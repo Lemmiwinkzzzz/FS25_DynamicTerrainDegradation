@@ -177,6 +177,7 @@ function T:readData(xml)
             end
         end
     end
+    self:loadFleeting(xml)
     return true
 end
 
@@ -258,12 +259,14 @@ function T:save()
             setXMLString(xml,base.."#data",table.concat({p.first,p.bits,p.part,p.count,p.before,p.after}," "))
         end
     end
+    local recent=self:saveFleeting(xml)
     local result=saveXMLFile(xml)
     delete(xml)
     if result==false then
         print("[DTD] Failed to save trail history")
     else
         print(string.format("[DTD] Wear Tracks saved in %d cells.",recorded))
+        print(string.format("[DTD] Fleeting Tracks saved. %d segments.",recent))
     end
     return result~=false
 end
