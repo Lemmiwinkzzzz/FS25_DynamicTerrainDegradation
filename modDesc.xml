@@ -6,20 +6,20 @@
     <version>0.4.0.1</version>
     <title><en>Dynamic Terrain Degradation</en></title>
     <description>
-        <en><![CDATA[Dynamic Terrain Degradation (DTD) adds terrain wear to Farming Simulator 25. Repeated passes by players and AI workers remove vegetation and form dirt paths outside fields. Unused paths recover over time.
+        <en><![CDATA[Dynamic Terrain Degradation (DTD) adds terrain wear to Farming Simulator 25. Outside fields, vehicles driven by players and AI workers can turn grass into dirt paths. Unused paths recover over time.
 
 Features
 
-- Vegetation — The fourth pass removes wild grass and other supported plants under the tires. Further passes gradually clear the center and edges of the path.
-- Path width — Light wear exposes dirt under the tires. Medium wear fills the gap between them. Heavy wear widens both sides of the path.
-- Soil texture — DTD prefers dirt under the wheels, then the last suitable soil the vehicle crossed within 50 m. Otherwise, it uses the map’s default dirt.
-- Ground softness — Softer ground wears faster and shows deeper tire marks.
-- Wet ground — Wetness increases wear and makes tire marks darker and deeper. Traffic can form mud if the map has a suitable texture.
-- Fleeting Tracks — DTD enables standard FS25 tire marks for AI vehicles and implements. It saves recent marks from players and AI. The normal FS25 track limit still applies.
-- Wear Tracks — At light wear, DTD saves player and AI tire marks separately from Fleeting Tracks. These marks stay with the path and do not count toward the FS25 limit. Recovery removes the oldest marks first.
-- Recovery — Wear stays unchanged for one full month without traffic. Paths then narrow in stages. DTD restores the original ground texture before plants return under the tires.
-- Snow cover — Snow pauses recovery across the map, even on plowed roads. Recovery resumes after the thaw.
-- Fields — With crop destruction enabled, player vehicles can damage crops and planted grass on the fourth pass. AI wheels and care tires do not count toward this damage. Field textures stay unchanged.
+- Terrain wear — Each pass over the same ground adds wear. Vegetation starts to disappear under the tires on the fourth pass. On dry grass, for example, two dirt tracks form on the 10th pass. They join on the 15th pass and widen on the 20th. Paths form sooner on softer or wetter ground. DTD uses the map’s dirt and mud textures where available.
+
+- Recovery — A path stays unchanged for one full month without traffic. It then narrows in stages. The original ground texture returns and vegetation grows back. Snow pauses recovery across the map, even on plowed roads.
+
+- Fleeting Tracks — DTD enables standard FS25 tire marks for AI vehicles and their equipment. It saves recent marks from players and AI. The normal FS25 track limit still applies.
+
+- Wear Tracks — When a path starts to form, DTD saves a separate set of player and AI tire marks. These marks stay with the path even after FS25 replaces the Fleeting Tracks. Recovery removes the oldest marks first.
+
+- Fields — Traffic leaves field textures unchanged. With crop destruction enabled, players can damage crops and planted grass on the fourth pass over the same spot. AI vehicles and care tires do not contribute to this damage.
+
 - Saves and multiplayer — The host saves terrain wear, recovery progress and both types of tracks with the farm. Players receive this data when they join.
 
 DTD requires no configuration.]]></en>
