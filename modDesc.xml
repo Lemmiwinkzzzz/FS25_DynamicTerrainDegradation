@@ -6,19 +6,19 @@
     <version>0.4.0.1</version>
     <title><en>Dynamic Terrain Degradation</en></title>
     <description>
-        <en><![CDATA[Dynamic Terrain Degradation (DTD) adds lasting terrain wear to Farming Simulator 25. When players or AI workers drive the same route across grass, a dirt path gradually forms. If traffic stops, the grass grows back.
+        <en><![CDATA[Dynamic Terrain Degradation (DTD) adds lasting terrain wear to Farming Simulator 25. Vehicles driven by players and AI workers wear down the routes they use. When traffic stops, the ground gradually recovers.
 
 Features
 
-- Terrain wear — Each pass over the same ground adds wear. Vegetation starts to disappear under the tires on the fourth pass. On dry grass, for example, two dirt tracks form on the 10th pass. They join on the 15th pass and widen on the 20th. Wet ground wears faster and can turn to mud.
+- Terrain wear — Repeated passes over the same ground wear away grass and other plants under the tires. With continued use, two narrow tire tracks widen and merge into a packed dirt road. Soft or wet ground wears faster, and wet paths can turn to mud.
 
-- Recovery — After one full month without traffic, paths gradually narrow and vegetation returns. Snow pauses recovery across the map.
+- Recovery — Unused paths gradually narrow as the original ground surface returns and plants grow back. Snow pauses recovery across the map.
 
-- Fleeting Tracks — AI vehicles and their equipment can now leave the same tire marks as player vehicles. DTD saves recent marks, and FS25 still replaces older marks as new ones appear.
+- Fleeting Tracks — AI vehicles and their equipment can now leave the same tire marks as player vehicles. DTD saves recent marks. FS25 still replaces older marks as new ones appear.
 
 - Wear Tracks — DTD also saves tire marks from players and AI as part of each worn path. These marks remain after FS25 clears the Fleeting Tracks. They disappear as the path recovers.
 
-- Fields — Traffic does not turn fields into dirt paths. With crop destruction enabled, repeated passes by players can damage crops and planted grass. AI workers and vehicles with care tires remain exempt.
+- Fields — Traffic does not turn fields into dirt roads. With crop destruction enabled, repeated passes by players can damage crops and planted grass. AI workers and vehicles with care tires remain exempt.
 
 - Saves and multiplayer — The farm save includes terrain wear, recovery progress and both types of tracks. Players receive this information when they join the farm.
 
